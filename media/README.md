@@ -125,6 +125,12 @@ asciinema rec -i 2 --overwrite --window-size 100x30 -c "bash media/record-demo.s
     string verbatim in the cast header, so an absolute path would publish the recorder's home
     directory and username.
 
+    This path proves only that `sudo -n true` did not succeed; it cannot prove the recorder has
+    no sudo policy, because sudo's refusal text does not distinguish that from password-gated or
+    command-specific policy. The publication workflow establishes it separately: before recording,
+    it asks sudo directly, as root, whether the purpose-made account has any permitted commands,
+    and refuses to record if it does.
+
 ### 2. Regenerate everything else
 
 ```

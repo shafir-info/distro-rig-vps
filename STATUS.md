@@ -37,6 +37,13 @@ from 0.1.0; goldens rebuilt (fedora44, ubuntu22/24/26, centos9); basic agent loo
 the SSL-bump proxy** -> destroy); and the drvpsvc service-plane gate (a member creates class=service;
 the per-account quota refuses the 4th at 3/3, fail-closed E_CAP). No leaked VMs.
 
+**Ubuntu 26.04 bare-metal use -- OPERATOR-REPORTED, not a recorded run (2026-07-30).** The rig is
+additionally in real-host use on Ubuntu 26.04. This is an operator report: no release-gate output,
+acceptance transcript or doctor result is recorded here to back it, so it is deliberately NOT a
+LIVE row in the table above and must not be counted as one. The recorded Ubuntu evidence remains
+the nested L1 install bar (ubuntu22/24/26) and the container tier. Promote this to a LIVE row only
+when a run is captured.
+
 ## Trust model and load-bearing boundaries (current, by design)
 
 - **Owner-scoped VM plane (S1a) -- CANONICAL statement of the isolation model** (USAGE §11 and

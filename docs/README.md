@@ -39,6 +39,8 @@ per-subsystem verification table.
 
 ## Process
 - [RELEASING.md](RELEASING.md) — the release checklist and the gates a release must pass.
+- [RELEASE-EVIDENCE.md](RELEASE-EVIDENCE.md) — per-release record of which gates were run, on what
+  host, and what is knowingly unproven.
 - [REVIEW-NOTES.md](REVIEW-NOTES.md) — maintainer notes on how changes are reviewed.
 
 ## Provenance

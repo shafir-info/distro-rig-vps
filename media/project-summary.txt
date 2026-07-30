@@ -21,9 +21,11 @@ the driver, deny-by-default egress with a package cache, reset from a pinned bas
 
 GITHUB TOPICS
 -------------
+(No "secure-sandbox": the project deliberately does not claim a zero-trust or
+mutually-hostile boundary, and a topic must not assert more than the docs do.)
 ai-agent  agent-sandbox  coding-agents  root-environment  destructive-testing  linux
 kvm  libvirt  qemu  virtual-machines  systemd  distro-testing  infrastructure-testing
-integration-testing  secure-sandbox  self-hosted  golden-image  network-egress  devops
+integration-testing  self-hosted  golden-image  network-egress  devops
 selinux
 
 

@@ -49,8 +49,9 @@ works and `curl https://example.com` does not.
 | **784 offline tests / 23 suites, green** | plus live-KVM acceptance runs; per-subsystem truth in [STATUS.md](STATUS.md) |
 | **GPL-3.0-or-later, single host, one trust domain** | explicitly **not** a cloud, a container runtime, or a multi-tenant platform |
 
-<sub>*Released `v0.2.0`; this tree is `0.3.0`, in development and untagged. Pre-1.0 — only the
-latest version is supported ([SECURITY.md](SECURITY.md)).*</sub>
+<sub>*Released `v0.2.0`; this tree is `0.3.0`, in development and untagged. Which gates ran, on
+what host, and what is knowingly unproven: [docs/RELEASE-EVIDENCE.md](docs/RELEASE-EVIDENCE.md).
+Pre-1.0 — only the latest version is supported ([SECURITY.md](SECURITY.md)).*</sub>
 
 ---
 
@@ -386,6 +387,24 @@ by package-manager **family**. Nine recipes ship — and their verification leve
 | `debian13` | apt | `PIN_ME` | family LIVE; **operator must pin the vendor sha before building** |
 | `opensuse-leap` | zypper | `PIN_ME` | **SEAM** — family profile offline-tested, live acceptance pending |
 | `alpine` | apk | `PIN_ME` | **SEAM** — family profile offline-tested, live acceptance pending |
+
+### Which HOSTS the installer is proven on
+
+Guest goldens and host support are different questions. Every cell below is drawn from
+[STATUS.md](STATUS.md). Cells marked **†** are operator-reported deployments rather than recorded
+gate runs; STATUS.md carries the same caveat. Nothing here is inferred.
+
+| Host family | Installer evidence |
+|---|---|
+| Fedora | **bare metal** — 0.2.0 live-deployed on Fedora 44; also a nested L1 |
+| Ubuntu | **bare metal** — 26.04 in real use **†**; nested L1 (22.04 / 24.04 / 26.04), full install bar; container tier |
+| CentOS Stream / el9 | **nested L1** (centos9), full install bar; container tier |
+| Rocky | container tier (rootless-podman e2e, real squid) |
+| Debian | container tier (rootless-podman e2e, real squid) |
+
+"Container tier" means the installer and egress path were exercised end to end in a disposable
+rootless container with a real squid — not that a full rig has been run on that family's bare
+metal. A verbatim operator `tests/release-gate.sh --live` run remains an operator step.
 
 `upstream_sha256` is **fail-closed**: a build refuses to proceed until `sha256sum` matches, so a
 `PIN_ME` recipe cannot silently build something unverified.

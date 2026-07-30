@@ -145,6 +145,17 @@ published values (the shipped pins had drifted — Ubuntu's cloud-image URLs are
 - `VERSION` → 0.3.0.
 - **README rewritten** for a public audience: outcome-first opening, the recorded demo, an explicit
   LIVE/SEAM/GATED verification table, and the security model stated with its boundaries.
+- **Public-facing verification surface.** The README gains a host-installer matrix, distinct from
+  the guest-golden table and sourced from STATUS.md, so an evaluator can tell which host families
+  the installer is actually proven on. `docs/RELEASE-EVIDENCE.md` records, per release, which gates
+  ran, on what host, and what is knowingly unproven -- with a procedure that runs the gates on the
+  final commit rather than on a tree nobody can retrieve.
+- **STATUS.md** records Ubuntu 26.04 bare-metal use as OPERATOR-REPORTED: a deployment report with
+  no gate run, transcript or doctor result behind it, explicitly not a LIVE row.
+- **Demo and its lint hardened.** The host-boundary beat probes `wheel` and `sudo` (the admin group
+  differs by family) plus a non-interactive sudo attempt, and states what that does not establish.
+  `verify-cast.py` gained forbidden markers, so an inverted outcome fails instead of reading as a
+  missing beat; `make-media.sh` regenerates every derived asset in one gated step.
 - **CONCEPT.md reconciled to the code** (§2, §7): the root-path enumeration now also names
   `drvps-egress-approve` and `drvps-egress-migrate`, and the component list gains both.
 

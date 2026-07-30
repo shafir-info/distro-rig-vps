@@ -163,6 +163,20 @@ rexec 'set -e
   command -v asciinema >/dev/null || { apt-get update -qq && apt-get install -y -qq asciinema jq; }
   command -v asciinema >/dev/null && command -v jq >/dev/null && echo TOOLS_OK' | grep -q TOOLS_OK \
   || fail "member/tooling setup"
+# Ask the sudo policy directly rather than inferring it from a refusal message. `sudo -n true`
+# failing cannot distinguish "no sudoers entry" from password-gated or command-specific policy,
+# so a publication recording must be gated on the policy itself. Indeterminate output aborts:
+# for this gate, "cannot tell" is not "none".
+say "stage 4b: confirm $MEMBER has no sudo policy (authoritative, root-side)"
+POL=$(rexec "LC_ALL=C sudo -l -U $MEMBER 2>&1 || true")
+case "$POL" in
+  *"not allowed to run sudo"*|*"no sudoers entry"*)
+      echo "  sudo policy for $MEMBER: none" ;;
+  *"may run the following commands"*|*"NOPASSWD"*)
+      fail "$MEMBER has a sudo policy -- a publication recording must not be made by a sudo-capable account" ;;
+  *)  fail "could not determine $MEMBER's sudo policy; refusing to record. sudo said: $(printf '%s' "$POL" | head -1)" ;;
+esac
+
 DEMO64=$(base64 -w0 < "$ROOT/media/record-demo.sh")
 rexec "printf '%s' '$DEMO64' | base64 -d > /home/$MEMBER/record-demo.sh
   chmod 0755 /home/$MEMBER/record-demo.sh && chown $MEMBER:$MEMBER /home/$MEMBER/record-demo.sh && echo DEMO_STAGED" \

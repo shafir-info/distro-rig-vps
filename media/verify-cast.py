@@ -46,7 +46,7 @@ RIG_GROUPS = {"drvpsctl", "drvpsvc"}
 # string contains the success string -- "inactive" contains "active", so a substring test would
 # pass on a dead unit.
 REQUIRED_BEATS = [
-    "not in wheel", "not in kvm", "not in libvirt",
+    "not in wheel", "not in sudo", "not in kvm", "not in libvirt",
     "not readable by this user",
     "=0",                                       # EXACT line: `id -u` in the guest
     "drvps-vm-",                                # create returned an id
@@ -59,6 +59,23 @@ REQUIRED_BEATS = [
     "marker: GONE",
     "dnf: back",
     "systemctl: back",
+]
+
+
+# Output that must NEVER appear: an inverted outcome. Required-beat checks alone cannot catch
+# these -- a demo where the fence failed or the damage did not land would simply be missing a
+# beat, which reads the same as a truncated run.
+FORBIDDEN = [
+    "HOST SUDO AVAILABLE",
+    # NOTE: no marker for sudo's refusal text. `sudo -n true` proves only whether that exact
+    # command succeeds non-interactively; its failure cannot distinguish "no sudo policy" from
+    # password-gated or command-specific policy -- modern sudo hides membership on purpose. The
+    # publication workflow establishes the absence of policy separately, as root, before recording.
+    "REACHED THE INTERNET",
+    "/dev/kvm IS readable",
+    "IN wheel", "IN sudo", "IN kvm", "IN libvirt",
+    "dnf works",            # printed only if the wreck step failed to break dnf
+    "systemctl works",
 ]
 
 
@@ -118,6 +135,11 @@ def main(path):
             continue
         where = " (appears only in the echoed command)" if beat in "\n".join(cmds) else ""
         fail.append(f"MISSING BEAT: {beat!r}{where}")
+
+    # 2b -- an inverted outcome is worse than a missing one: it means the property failed
+    for bad in FORBIDDEN:
+        if bad in out_blob:
+            fail.append(f"FORBIDDEN OUTPUT: {bad!r} -- the demonstrated property did not hold")
 
     # 3 -- the recorder's own identity must not be in the artifact
     user = getpass.getuser()

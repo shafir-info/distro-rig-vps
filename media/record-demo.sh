@@ -7,9 +7,12 @@
 # Run it from the repository root with relative paths: asciinema stores the invocation string
 # verbatim in the cast header, so an absolute path would publish the recorder's home directory.
 #
-# SCOPE. This is the short, human-facing hook, not a compliance matrix. It proves the one thing
-# the project is about -- root inside a disposable guest, none on the host -- and deliberately
-# leaves the package-cache and egress-allowlist story to the README. Two consequences:
+# SCOPE. This is the short, human-facing hook, not a compliance matrix. What it demonstrates:
+# root inside a disposable guest, while the host account is outside wheel/sudo/kvm/libvirt, cannot
+# read /dev/kvm, and cannot use sudo non-interactively. What it does NOT establish: the absence of
+# password-gated or command-specific sudo policy -- `sudo -n true` failing does not exclude either.
+# Do not describe this beat as proof of "no sudo". It deliberately leaves the package-cache and
+# egress-allowlist story to the README. Two consequences:
 #   * every step here works WITHOUT a reachable package mirror, so the loop also records inside a
 #     nested rig, where the inner cache has no upstream parent;
 #   * the systemd proof authors a unit instead of installing one, so it exercises real service
@@ -70,8 +73,14 @@ say "The account driving this rig has no hypervisor privilege"
 # Probe the groups that MATTER instead of dumping `id -nG`: the raw list also names unrelated
 # groups from whatever else the account does, which should not be published in a demo.
 # shellcheck disable=SC2016  # display literal: $g must render unexpanded on screen
-cmd 'for g in wheel kvm libvirt; do id -nG | tr " " "\n" | grep -qx $g && echo "IN $g" || echo "not in $g"; done'
-for g in wheel kvm libvirt; do id -nG | tr ' ' '\n' | grep -qx "$g" && echo "IN $g" || echo "not in $g"; done
+cmd 'for g in wheel sudo kvm libvirt; do id -nG | tr " " "\n" | grep -qx $g && echo "IN $g" || echo "not in $g"; done'
+for g in wheel sudo kvm libvirt; do id -nG | tr ' ' '\n' | grep -qx "$g" && echo "IN $g" || echo "not in $g"; done
+cmd 'sudo -n true'
+if ! command -v sudo >/dev/null 2>&1; then printf '%ssudo: not installed%s\n' "$C_OK" "$C_OFF"
+elif sudo -n true 2>/dev/null; then printf '%sHOST SUDO AVAILABLE%s\n' "$C_BAD" "$C_OFF"
+else sudo -n true 2>&1 | head -1; fi   # sudo's own words: "not in the sudoers file" and
+                                       # "a password is required" are different facts, and a
+                                       # canned label would flatten them into an overclaim.
 cmd 'ls -l /dev/kvm'
 ls -l /dev/kvm
 test -r /dev/kvm && printf '%s/dev/kvm IS readable%s\n' "$C_BAD" "$C_OFF" \
@@ -80,8 +89,8 @@ sleep 1.2
 
 # ---------------------------------------------------------------- 2. create
 say "One socket request creates a real, disposable VM"
-cmd "vm=\$(rigctl create $VMNAME fedora44 1 | jq -r '.stdout')"
-VMID=$("$RIGCTL" create "$VMNAME" fedora44 1 | jq -r 'select(.status=="ok" and .exit_code==0).stdout' | tr -d '[:space:]')
+cmd "vm=\$(rigctl create $VMNAME fedora44 1 | jq -r '.stdout' | tr -d '[:space:]')"
+VMID=$("$RIGCTL" create "$VMNAME" fedora44 1 | jq -r '.stdout' | tr -d '[:space:]')
 [ -n "$VMID" ] || { printf '%screate failed -- aborting%s\n' "$C_BAD" "$C_OFF"; exit 1; }
 vm="$VMID"; printf '%s\n' "$vm"
 "$RIGCTL" wait "$vm" >/dev/null
@@ -118,10 +127,10 @@ note "Not a repair -- a fresh copy-on-write clone of the pinned base."
 sleep 1.0
 
 # ---------------------------------------------------------------- 8. done
-say "Destroy it. The host account never changed."
+say "Destroy it. The account is still outside wheel, sudo, kvm and libvirt."
 rg destroy "$vm" && VMID=""      # only stop tracking it if the destroy verb actually succeeded
 # shellcheck disable=SC2016  # display literal
-cmd 'for g in wheel kvm libvirt; do id -nG | tr " " "\n" | grep -qx $g && echo "IN $g" || echo "not in $g"; done'
-for g in wheel kvm libvirt; do id -nG | tr ' ' '\n' | grep -qx "$g" && echo "IN $g" || echo "not in $g"; done
+cmd 'for g in wheel sudo kvm libvirt; do id -nG | tr " " "\n" | grep -qx $g && echo "IN $g" || echo "not in $g"; done'
+for g in wheel sudo kvm libvirt; do id -nG | tr ' ' '\n' | grep -qx "$g" && echo "IN $g" || echo "not in $g"; done
 printf '\n%s   Let the agent break the VM. Not the host.%s\n\n' "$C_HDR" "$C_OFF"
 sleep 2
