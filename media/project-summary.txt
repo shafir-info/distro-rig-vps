@@ -7,16 +7,19 @@ changes — do not let a shorter blurb outrun what is actually verified.
 Three accuracy rules that every shorter blurb has to preserve:
   * Describe the default fence as the package cache PLUS the configured mock ports, with
     further splice destinations available only after operator approval.
-  * Describe the boundary as constrained authority OVER THE RIG; the agent stays an ordinary
-    Unix account with its existing host permissions.
+  * Describe what the rig GRANTS, not what the account POSSESSES: "grants no host sudo,
+    /dev/kvm or libvirt access", never "has no sudo". The agent stays an ordinary Unix account
+    with its existing host permissions -- the rig constrains authority OVER THE RIG and cannot
+    revoke a privilege the account already had.
   * Describe `recreate` as restoring the VM's pinned BASE, which may be a golden or a
     snapshot.
 
 
 GITHUB "ABOUT" FIELD  (350 char limit)
 --------------------------------------
-AI agent sandbox: root inside disposable real-boot Linux VMs, no host sudo or /dev/kvm for
-the driver, deny-by-default egress with a package cache, reset from a pinned base.
+AI agent sandbox: root inside disposable real-boot Linux VMs. The rig grants the driving account
+no host sudo, /dev/kvm or libvirt access; deny-by-default egress with a package cache; reset from
+a pinned base.
 
 
 GITHUB TOPICS
@@ -45,7 +48,7 @@ direct /dev/kvm access.
 
 ~20 WORDS
 ---------
-distro-rig-vps gives AI agents root inside disposable, real-boot Linux VMs without giving
+distro-rig-vps gives AI agents root inside disposable, real-boot Linux VMs without granting
 them host sudo or direct KVM access.
 
 
@@ -62,8 +65,8 @@ base. The watcher that executes their verbs never runs as root.
 ----------
 distro-rig-vps is a self-hosted KVM/libvirt rig that lets an unprivileged host user — a CI
 job, test harness or AI coding agent — run as root inside disposable, real-boot Linux VMs.
-The account has no sudo, no /dev/kvm and no libvirt; its rig-control path is a Unix socket
-to a never-root watcher running a fixed verb whitelist. Guests get no general route to the
+The rig grants that account no host sudo, /dev/kvm or libvirt access; its rig-control path is
+a Unix socket to a never-root watcher running a fixed verb whitelist. Guests get no general route to the
 internet, the host or each other: the default exceptions are the package cache and the
 configured mock ports, plus any operator-approved splice. recreate re-clones the VM's
 pinned base. One host, one agent trust domain — not a multi-tenant cloud.

@@ -22,7 +22,7 @@ works and `curl https://example.com` does not.
 
 <p align="center">
   <img src="media/demo.gif" width="880"
-       alt="An unprivileged account that is not in the wheel, kvm or libvirt groups and cannot read /dev/kvm creates a Fedora VM through one socket request, gets uid 0 inside it, writes a systemd unit that PID 1 starts and reports active, fails to reach a public address, deletes the rpm database and the dnf and systemctl binaries until both report BROKEN, then recreates the VM from its pinned golden and finds the marker gone and both tools working again.">
+       alt="An unprivileged account outside the wheel, sudo, kvm and libvirt groups, unable to use non-interactive sudo or read /dev/kvm, creates a Fedora VM through one socket request, gets uid 0 inside it, writes a systemd unit that PID 1 starts and reports active, fails to reach a public address, deletes the rpm database and the dnf and systemctl binaries until both report BROKEN, then recreates the VM from its pinned golden and finds the marker gone and both tools working again.">
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ works and `curl https://example.com` does not.
 | **784 offline tests / 23 suites, green** | plus live-KVM acceptance runs; per-subsystem truth in [STATUS.md](STATUS.md) |
 | **GPL-3.0-or-later, single host, one trust domain** | explicitly **not** a cloud, a container runtime, or a multi-tenant platform |
 
-<sub>*Released `v0.2.0`; this tree is `0.3.0`, in development and untagged. Which gates ran, on
+<sub>*Latest stable release: `v0.2.0`. Current pre-release: `v0.3.0-beta.2`. Which gates ran, on
 what host, and what is knowingly unproven: [docs/RELEASE-EVIDENCE.md](docs/RELEASE-EVIDENCE.md).
 Pre-1.0 — only the latest version is supported ([SECURITY.md](SECURITY.md)).*</sub>
 

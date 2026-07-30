@@ -37,7 +37,47 @@ Known SEAM / GATED areas for this release:
   <subsystem>  <why it is not LIVE>
 ```
 
-## v0.3.0-beta.1
+## v0.3.0-beta.2
+
+Supersedes `v0.3.0-beta.1`. Same code; the documentation defects listed under beta.1 below are
+fixed here. This is the tag to cite.
+
+```text
+Release tag:    v0.3.0-beta.2
+Date:           2026-07-30 UTC
+Evidence scope: tagged commit
+
+Offline host:   Fedora Linux 44, kernel 7.0.4-200.fc44.x86_64, x86_64, bare metal
+                (CPU virt present; kvm nested=Y)
+
+Offline gate:   PASS -- run on a clean extraction of the tagged commit.
+                tests/release-gate.sh tier 1: PASS=47 FAIL=0 SKIP=2, exit 0.
+                Includes the bats suites, the python and sh suites, shellcheck over all shipped
+                bash, python ast over every shipped program, and the residue gate.
+
+Container gate: NOT RUN (tier 2 is opt-in: --container).
+Live KVM gate:  NOT RUN (tier 3 is opt-in: --live, needs KVM).
+Guest goldens:  NOT BUILT or driven in this invocation -- tier 1 is offline and uses no KVM.
+doctor:         NOT RUN -- requires a provisioned rig.
+Leaked VMs:     NOT ASSESSED -- the live tier was not run.
+
+Known SEAM / GATED: unchanged from beta.1 below; see STATUS.md for the authoritative table.
+
+What this evidence does NOT establish: that the container or live-KVM tiers pass on this tag.
+```
+
+## v0.3.0-beta.1 — SUPERSEDED, do not cite
+
+Published, and left in place: a released tag is not moved or deleted. It carries two documentation
+defects found immediately after tagging, both fixed in beta.2:
+
+- its README said the tree was "in development and untagged" -- inside the tag itself;
+- this evidence file contradicted itself: the entry header claimed the tagged commit as its scope
+  while the closing paragraph said tier 1 had only run on a pre-tag tree.
+
+The gate result it recorded (tier 1, PASS=47 FAIL=0 SKIP=2) was accurate. The defects were in the
+surrounding prose, not the measurement.
+
 
 `VERSION` is `0.3.0`. **Evidence scope: the commit tagged `v0.3.0-beta.1`.** The offline line is
 an actual run against a clean extraction of that commit; the container, live and bare-metal lines
@@ -65,6 +105,10 @@ Live KVM gate:  NOT RUN in that invocation (tier 3 is opt-in: --live, needs KVM)
                 A verbatim operator `tests/release-gate.sh --live` run on the rig host
                 remains an operator step and has NOT been done for this tag.
 
+Guest goldens:  NOT BUILT or driven in this invocation -- tier 1 is offline and uses no KVM.
+doctor:         NOT RUN -- requires a provisioned rig.
+Leaked VMs:     NOT ASSESSED -- the live tier was not run.
+
 Bare metal:     0.2.0 was live-deployed on Fedora 44 (STATUS.md). Ubuntu 26.04 is additionally
                 in real-host use, operator-reported but NOT a recorded run -- see the note in
                 STATUS.md. 0.3.0 has no recorded bare-metal deploy.
@@ -76,8 +120,10 @@ Known SEAM / GATED for 0.3.0 (see STATUS.md for the full table):
   egress SPLICE              WIRED, container-verified; bare-metal run pending; OFF by default
   S6 keep-secrets restore    LIVE but GATED off by default
 
-What this evidence does NOT establish: that ANY tier passes on a tagged commit. Tier 1 passed on
-the pre-tag candidate tree; tiers 2 and 3 were not run in that invocation. Before tagging, follow the
+What this evidence does NOT establish: that the container or live-KVM tiers pass on this tag.
+Tier 1 passed on a clean extraction of the tagged commit; tiers 2 and 3 were not run for this tag.
+Prior container and nested-KVM results are historical subsystem evidence in `STATUS.md`, not
+release-gate results for `v0.3.0-beta.1`. For any later release, follow the
 procedure below: the gates must run on the final commit, and the resolved SHA belongs in the
 release notes rather than in this file. A beta tag is the honest shape for exactly that reason.
 ```
