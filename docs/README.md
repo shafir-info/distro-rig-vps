@@ -26,6 +26,20 @@ per-subsystem verification table.
 - [CONCEPT-NET-MODES.md](CONCEPT-NET-MODES.md) — per-run network modes (DR-6, design converged;
   implementation staged).
 - [ISSUE-per-net-isolation.md](ISSUE-per-net-isolation.md) — the open DR-6 problem statement.
+- [CONCEPT-EGRESS-SPLICE.md](CONCEPT-EGRESS-SPLICE.md) — the splice-destination path: member
+  self-service request → root YES-gated open, and the end-to-end tunnel contract.
+- [EGRESS-STORE-ARCH-UPGRADE.md](EGRESS-STORE-ARCH-UPGRADE.md) — the v1 → v2 egress request store
+  layout and the ownership split it ends.
+- [EGRESS-HARDENING-BACKLOG.md](EGRESS-HARDENING-BACKLOG.md) — remaining egress hardening items.
+- [CONCEPT-DRVPS-TOP.md](CONCEPT-DRVPS-TOP.md) — the read-only rig dashboard.
+- [CONCEPT-DRVPS-TOP-SHARE.md](CONCEPT-DRVPS-TOP-SHARE.md) — the frozen publisher/viewer feed
+  contract behind it. Its fixture corpus lives in `drvps-top-share-fixtures/`:
+  [README.md](drvps-top-share-fixtures/README.md) — corpus format and the validity cases;
+  [MANIFEST.txt](drvps-top-share-fixtures/MANIFEST.txt) — the tracked corpus inventory.
+
+## Process
+- [RELEASING.md](RELEASING.md) — the release checklist and the gates a release must pass.
+- [REVIEW-NOTES.md](REVIEW-NOTES.md) — maintainer notes on how changes are reviewed.
 
 ## Provenance
 - [PROVENANCE.md](PROVENANCE.md) — the clean-room derivation audit + the license decision.

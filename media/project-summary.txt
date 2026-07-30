@@ -1,0 +1,92 @@
+distro-rig-vps — ready-to-copy project descriptions
+===================================================
+Every claim below is traceable to the repository: CONCEPT.md (design + security model),
+STATUS.md (per-subsystem verification), and the code. Keep them in sync when STATUS.md
+changes — do not let a shorter blurb outrun what is actually verified.
+
+Three accuracy rules that every shorter blurb has to preserve:
+  * Describe the default fence as the package cache PLUS the configured mock ports, with
+    further splice destinations available only after operator approval.
+  * Describe the boundary as constrained authority OVER THE RIG; the agent stays an ordinary
+    Unix account with its existing host permissions.
+  * Describe `recreate` as restoring the VM's pinned BASE, which may be a golden or a
+    snapshot.
+
+
+GITHUB "ABOUT" FIELD  (350 char limit)
+--------------------------------------
+AI agent sandbox: root inside disposable real-boot Linux VMs, no host sudo or /dev/kvm for
+the driver, deny-by-default egress with a package cache, reset from a pinned base.
+
+
+GITHUB TOPICS
+-------------
+ai-agent  agent-sandbox  coding-agents  root-environment  destructive-testing  linux
+kvm  libvirt  qemu  virtual-machines  systemd  distro-testing  infrastructure-testing
+integration-testing  secure-sandbox  self-hosted  golden-image  network-egress  devops
+selinux
+
+
+TAGLINE
+-------
+Root for the agent. Not the host.
+
+Alternate:  Let the agent break the VM — not the host.
+
+
+ONE LINE (technical)
+--------------------
+distro-rig-vps gives an unprivileged host user unrestricted root inside disposable,
+real-boot Linux VMs through a constrained socket API — without granting host sudo or
+direct /dev/kvm access.
+
+
+~20 WORDS
+---------
+distro-rig-vps gives AI agents root inside disposable, real-boot Linux VMs without giving
+them host sudo or direct KVM access.
+
+
+~50 WORDS
+---------
+distro-rig-vps is a self-hosted KVM/libvirt rig for AI coding agents and Linux systems
+tests. Agents drive disposable, real-boot VMs through a constrained socket API: guest
+root, default egress only to the rig package cache and the configured mock ports,
+owner-scoped snapshots, TTL cleanup, and reset from the VM's pinned golden or snapshot
+base. The watcher that executes their verbs never runs as root.
+
+
+~100 WORDS
+----------
+distro-rig-vps is a self-hosted KVM/libvirt rig that lets an unprivileged host user — a CI
+job, test harness or AI coding agent — run as root inside disposable, real-boot Linux VMs.
+The account has no sudo, no /dev/kvm and no libvirt; its rig-control path is a Unix socket
+to a never-root watcher running a fixed verb whitelist. Guests get no general route to the
+internet, the host or each other: the default exceptions are the package cache and the
+configured mock ports, plus any operator-approved splice. recreate re-clones the VM's
+pinned base. One host, one agent trust domain — not a multi-tenant cloud.
+
+
+WHAT IT IS NOT  (state this alongside any security claim)
+---------------------------------------------------------
+Not a cloud or multi-tenant hosting platform — one rig is ONE agent trust domain.
+Not a container runtime.
+Not a zero-trust boundary: confinement relies on libvirt/qemu, a root egress unit
+  with a ~120s re-apply, and the privileged installer.
+Not a defence against a root attacker on the host — the egress fence is a
+  test-confinement tool.
+Not per-agent authorization: mutations and guest-content verbs are owner-scoped, but
+  the read verbs (list/status/inspect/wait/distros/version) stay global.
+Not a constraint on the account's ordinary host permissions — only on its rig authority.
+
+
+SEARCH / POSITIONING PHRASES  (lead with these)
+-----------------------------------------------
+AI agent sandbox · Linux agent sandbox · root environment for AI agents
+disposable Linux VM · KVM agent sandbox · systemd integration testing
+multi-distro testing · installer testing · destructive Linux testing
+self-hosted agent infrastructure
+
+Supporting technical terms (accurate, but poor discovery terms — do not lead with them):
+libvirt · QEMU · golden images · copy-on-write VM · fenced egress · package cache
+privilege gateway · real-boot Linux · SO_PEERCRED · closed-shape proof

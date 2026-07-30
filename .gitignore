@@ -28,3 +28,6 @@ id_dsa
 id_ecdsa
 id_ed25519
 BACKUPS/
+
+# doc-bundle builder for external review: local tool, not shipped
+media/make-review-bundle.sh

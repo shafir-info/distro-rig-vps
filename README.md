@@ -1,109 +1,363 @@
-# distro-rig-vps (`dr-vps`) — a disposable-VM test rig for KVM/libvirt
+# distro-rig-vps (`dr-vps`)
 
-**Boot real Linux VMs, hand an untrusted process root inside them, let it wreck them, reset them
-in seconds — while the host stays safe and the VMs stay off the internet.**
+**Root for the agent. Not the host.**
 
-distro-rig-vps is a **self-hosted KVM/libvirt virtual-machine test rig** for **root-heavy,
-systemd-heavy, real-system testing** that containers cannot reach (real boot, PID-1 systemd,
-kernel isolation, SELinux, firewall daemons). It builds **digest-pinned golden images** of real
-distros (Fedora, Debian/Ubuntu, Rocky, openSUSE, Alpine), boots **disposable copy-on-write VMs**
-from them, and gives an **unprivileged client** (a CI job, a test harness, an **AI coding agent**)
-a full root VM it can drive into any state and **reset from the pinned golden** — through a
-mediated socket API, with **no sudo, no /dev/kvm, and no privileged host control beyond that
-socket** (guests reach only explicitly allowlisted host endpoints, e.g. the package cache).
+[![CI](https://github.com/shafir-info/distro-rig-vps/actions/workflows/ci.yml/badge.svg)](https://github.com/shafir-info/distro-rig-vps/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+
+`distro-rig-vps` is a self-hosted KVM/libvirt rig that boots **disposable, real-boot Linux VMs**
+from **digest-pinned golden images** and hands an **unprivileged host user** — a CI job, a test
+harness, an **AI coding agent** — **root inside the guest**.
+
+That user gets **no sudo, no `/dev/kvm`, and no libvirt access**. Its only capability over the rig is
+a constrained socket API. Inside the guest it is unrestricted: install packages, run systemd, rewrite
+the firewall, load kernel modules, corrupt the filesystem, panic the kernel — then `recreate`
+re-clones the same pinned base and the damage is gone.
+
+Guests have **no general route** to the internet, the host, or sibling guests. The fence is
+deny-by-default; package installs go through the rig's own **SSL-bumping cache**. So `dnf install`
+works and `curl https://example.com` does not.
+
+> Containers stop at the kernel boundary. This rig starts there.
+
+<p align="center">
+  <img src="media/demo.gif" width="880"
+       alt="An unprivileged account that is not in the wheel, kvm or libvirt groups and cannot read /dev/kvm creates a Fedora VM through one socket request, gets uid 0 inside it, writes a systemd unit that PID 1 starts and reports active, fails to reach a public address, deletes the rpm database and the dnf and systemctl binaries until both report BROKEN, then recreates the VM from its pinned golden and finds the marker gone and both tools working again.">
+</p>
+
+<p align="center">
+  <sub>A scripted live run — <a href="media/record-demo.sh">the proof loop</a> ·
+  <a href="media/record-demo-nested.sh">the driver that recorded it</a> ·
+  <a href="media/demo.cast">the raw cast</a> · <a href="media/README.md">how it was made</a>.
+  Commands execute for real and their output is never substituted. It is recorded inside a
+  <em>disposable rig running in a VM</em>, by a purpose-made unprivileged account, so the capture
+  carries no operator's identity; same code, same boundary. It is the short version — the package
+  cache and egress allowlist are covered by the loop below, not by the GIF.</sub>
+</p>
+
+---
+
+## At a glance
+
+| | |
+|---|---|
+| **Real boot, PID 1 systemd, real kernel** | not a namespace — SELinux, firewall daemons, boot order all behave |
+| **Root in the guest** | the driving account has no sudo, no `/dev/kvm`, no libvirt, no write into rig state |
+| **Reset = re-clone of a pinned base** | not a repair, not a filesystem rollback — a fresh copy-on-write clone |
+| **Deny-by-default egress + package cache** | guests install packages through the cache; no general internet route |
+| **9 distro recipes** | 5 built and live-validated end to end; 4 ship unpinned — the operator pins the vendor sha first (see [Multi-distro](#multi-distro)) |
+| **784 offline tests / 23 suites, green** | plus live-KVM acceptance runs; per-subsystem truth in [STATUS.md](STATUS.md) |
+| **GPL-3.0-or-later, single host, one trust domain** | explicitly **not** a cloud, a container runtime, or a multi-tenant platform |
+
+<sub>*Released `v0.2.0`; this tree is `0.3.0`, in development and untagged. Pre-1.0 — only the
+latest version is supported ([SECURITY.md](SECURITY.md)).*</sub>
+
+---
+
+## The full loop in one screen (real commands)
+
+Everything below runs as the **unprivileged agent account**. Nothing here needs sudo. `rigctl`
+prints a JSON result envelope; the `# ->` comments describe the envelope's `.stdout` field, which is
+why the `create` line pipes through `jq`.
+
+```bash
+# ---- HOST: confirm the driver has no hypervisor privilege --------------------
+id -nG                                    # drvpsctl — and NOT wheel / kvm / libvirt
+test -r /dev/kvm || echo "NO /dev/kvm"    # the hypervisor device is not even readable
+
+# ---- create a real Fedora VM through the socket ------------------------------
+vmid=$(rigctl create demo fedora44 | jq -r 'select(.status=="ok" and .exit_code==0).stdout' | tr -d '[:space:]')
+rigctl wait "$vmid"                                  # boot + cloud-init + ssh readiness
+
+# ---- GUEST: uid 0, real PID 1, real package manager --------------------------
+rigctl exec "$vmid" 'id -u'                          # -> 0
+rigctl exec "$vmid" 'systemctl is-system-running'    # -> running|degraded  (a real systemd, not a shim)
+rigctl exec "$vmid" 'dnf -y install httpd && systemctl enable --now httpd'
+
+# ---- the fence: an unallowlisted public address is unreachable ---------------
+rigctl exec "$vmid" 'curl -s --max-time 3 https://example.com >/dev/null || echo EGRESS_BLOCKED'
+
+# ---- wreck it on purpose -----------------------------------------------------
+# Fedora's rpm database lives at /usr/lib/sysimage/rpm; removing the legacy
+# /var/lib/rpm alone is survivable, so target the real one plus the tooling.
+rigctl exec "$vmid" 'touch /BROKEN_BY_AGENT; rm -f /usr/bin/dnf /usr/bin/systemctl; rm -rf /usr/lib/sysimage/rpm'
+rigctl exec "$vmid" 'dnf --version >/dev/null 2>&1 || echo "dnf: BROKEN"'
+rigctl exec "$vmid" 'echo c > /proc/sysrq-trigger'   # optional: kernel panic. This exec dies with the guest.
+
+# ---- reset from the pinned base ----------------------------------------------
+rigctl recreate "$vmid"
+rigctl exec "$vmid" 'test ! -e /BROKEN_BY_AGENT && echo CLEAN_RESET; dnf --version >/dev/null && echo "dnf: back"'
+
+rigctl destroy "$vmid"
+```
+
+`create` takes a human NAME and returns the VM **id** (`drvps-vm-…`); subsequent VM-targeting verbs
+use that id (the name is just a label — see [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md)).
+
+The recording above follows this same VM lifecycle. Replay it with
+`asciinema play media/demo.cast`, or re-record it on your own rig with `media/record-demo.sh`.
+
+---
+
+## Why a VM and not a container
+
+| Need | Container | `distro-rig-vps` |
+|---|---|---|
+| Real kernel boot (not merely systemd as PID 1) | no — shared kernel | yes — own kernel, own boot |
+| Kernel modules, SELinux, firewall daemons | limited / shared kernel | full, per-guest kernel |
+| Destructive testing (`rm -rf /`, fs corruption, sysrq panic) | risky or impossible | safe — COW overlay, `recreate` re-clones the pinned base |
+| Multi-distro matrix from one host | painful | recipe-driven goldens |
+| Untrusted driver gets root | usually needs host privilege | mediated socket only; watcher never root |
+| Guest stays off the public internet | hard | deny-by-default nftables + SSL-bump package cache |
 
 **Use it for:** installer/deploy testing, systemd service testing, destructive-recovery drills,
 sandboxing AI agents that need root on a real OS, multi-distro compatibility matrices, and any
 workload where "docker is not a real machine" bites.
 
-**Scope — what it is / is not:**
-- IS: a single-host, operator-installed test rig; a privilege gateway (never-root watcher, fixed
-  verb whitelist, per-VM identity gate); a deny-by-default **egress fence** (nftables) with an
-  **SSL-bump squid package cache** so guests install packages fast without open internet;
-  **snapshots** of installed VM state (owner-scoped, content-addressed) with gated restore.
-- IS NOT: a cloud / multi-tenant hosting platform (one rig = one agent trust domain), a container
-  runtime, a network security boundary against a root attacker on the host, or a public-facing
-  service (nothing listens beyond the host).
+**Do not use it for:** multi-tenant hosting, a network security boundary against a root attacker on
+the host, or anything public-facing. Nothing in this rig listens beyond the host.
 
-> **Docs:** [`CONCEPT.md`](CONCEPT.md) — design + security model. [`USAGE.md`](USAGE.md) — install /
-> operate / drive-as-agent / troubleshoot. [`STATUS.md`](STATUS.md) — per-subsystem verification
-> status, trust boundaries, deferrals. [`CHANGELOG.md`](CHANGELOG.md) — release summary + the
-> external-review record. This README is the quickstart.
+---
 
-## Status
-The core rig, the agent control loop, the guest-exec gate, the egress fence + cache, and snapshots
-with owner-scoping are **live-validated on real KVM**; the offline suite is **784 bats tests across
-23 suites**, green. Some features ship **gated off** pending operator decisions. The authoritative
-per-subsystem table (LIVE / seam-tested / GATED), the trust-model boundaries, and every known
-limitation live in [STATUS.md](STATUS.md) — read it before relying on a specific guarantee.
+## Verification status — what is actually proven
 
-## The four identities
-- **operator** — a human sudoer. Runs the one-time installer, pre-builds goldens, drives live runs.
-- **agent** — an unprivileged host user (no sudo, no `/dev/kvm`). Its only rig capability is the
-  ingress socket + reading its own results via `rigctl`; no other host control.
-- **`drvps`** — the dedicated service account the rig runs *as* (in `kvm`/`libvirt`/`qemu`, **not
-  root**). Owns the state; the watcher + reaper run as it.
-- **guest VMs** — disposable COW overlays on the immutable golden, on the egress-fenced `simnet`.
+**LIVE** = proven on real KVM. **SEAM** = offline suite only. **GATED** = built and tested, disabled
+by default pending an operator decision.
 
-## Requirements (host)
+| Area | Status |
+|---|---|
+| Core rig (identity, store, doctor, image, storage, net, domain, CLI) | **LIVE** |
+| Agent control loop (socket ingress → never-root watcher → verb whitelist) | **LIVE** |
+| Guest-exec gate (positive closed-shape proof, with a `--gate-selftest` positive control) | **LIVE** |
+| Egress fence (deny-by-default nft + periodic root re-apply) | **LIVE** |
+| SSL-bump package cache (squid + name-constrained rig CA) | **LIVE** |
+| Snapshots + per-client owner-scoping (SO_PEERCRED-stamped) | **LIVE** |
+| Console-log observability (drvps-readable, DoS-bounded) | **LIVE** |
+| Installer, nested bar, all five built goldens (fedora44, centos9, ubuntu22/24/26) | **LIVE (nested)** |
+| Golden builds: dnf + apt families | **LIVE** · zypper/apk families **SEAM** |
+| Service plane: service-class + per-account quota gate, idempotency, private result ACLs | **LIVE** |
+| Keep-secrets restore (S6) | **LIVE + GATED** (off by default) |
+| Egress splice destinations | **WIRED, container-verified** (bare-metal pending; off until an operator opens one) |
+| `drvps-top` dashboard, firewalld interop, skills pack | **SEAM** (live runs pending) |
+| Offline suite | **GREEN** — 784 bats tests / 23 suites, plus the python + sh suites; shellcheck 0 errors |
+
+[STATUS.md](STATUS.md) is the **authoritative** table: exact evidence per subsystem, every trust
+boundary, and every open deferral. Read it before relying on a specific guarantee.
+
+---
+
+## How the boundary is drawn
+
+<p align="center">
+  <img src="media/architecture.svg" width="900"
+       alt="Three stacked planes. Agent plane: an AI coding agent or CI job with no sudo, no /dev/kvm, no libvirt and no write into rig state, whose only rig access is drvpsctl membership on the submit socket. It sends one validated request via rigctl to the host control plane: a systemd socket, an accepter that stamps the caller uid from SO_PEERCRED, a never-root watcher with a fixed verb whitelist, and per-verb authorization including a closed-shape proof for guest input and output. That drives libvirt/KVM into the guest plane: a disposable VM with root, real PID 1 systemd and its own kernel, on a copy-on-write overlay over a pinned base — a golden or a snapshot — on an isolated network with deny-by-default nftables.">
+</p>
+
+<details>
+<summary>The same thing as plain text</summary>
+
+```text
+  AGENT / CI  ──────────────────────────  no sudo · no /dev/kvm · no libvirt · no rig-state write
+      │
+      │  rigctl: ONE validated request
+      ▼
+  /run/drvps-submit.sock            (systemd socket, SocketGroup=drvpsctl)
+      │
+      ▼
+  drvps-rigsubmit    (User=drvps)   validate reqid/size/JSON, stamp the caller's uid from
+      │                             SO_PEERCRED, atomically write requests/<reqid>.json
+      │                             — requests/ is drvps-only 0700: the agent has NO spool write
+      ▼
+  drvps-rigctl watcher (User=drvps, NEVER root)
+      │   fixed verb whitelist  ->  per-verb authorization  ->  run
+      ▼
+  libvirt / KVM
+      │
+      ▼
+  DISPOSABLE VM   root inside · real systemd · COW overlay on a pinned base (golden or snapshot)
+                  isolated simnet · deny-by-default nftables
+                  default: cache + mock ports · optional operator-approved splices
 ```
-qemu-kvm  libvirt  virt-install  virt-customize (guestfs-tools)  qemu-img
-cloud-image-utils (cloud-localds)  genisoimage  nftables  squid  openssl
-xmllint (libxml2)  jq  sqlite3  flock  inotify-tools  acl (setfacl/getfacl)  python3  bash (4.4+)  ssh
-```
-For the test suite: `bats` and `shellcheck`.
 
-## One-time setup (operator)
-1. Stage the tree into a root-owned prefix (the installer refuses to run from a user-owned
-   checkout, by design -- root executes these files):
+</details>
+
+Execution is **unrestricted inside the disposable guest**; the agent's authority over the host stays
+constrained. That sentence is the whole design, and it is deliberately narrower than "secure root for
+agents".
+
+### The four identities
+
+| Identity | Privilege | Role |
+|---|---|---|
+| **operator** | a human sudoer | runs the one-time installer, builds goldens, break-glass console, approves egress |
+| **agent** | an ordinary account: no sudo, no `/dev/kvm`, no libvirt | submits verbs over the socket; in the default private-result mode reads only its own results |
+| **`drvps`** | service account in `kvm`/`libvirt`/`qemu`, **never root** | owns the state; runs the watcher, accepter and reaper |
+| **guest VM** | **root**, inside a disposable COW overlay | the thing the agent is allowed to destroy |
+
+The agent is a normal Unix account and keeps whatever ordinary permissions it already had. What the
+rig constrains is its authority *over the rig*: it cannot write the spool, reach rig state, or drive
+libvirt except through the socket.
+
+### The three planes
+
+| Plane | Who runs it | Host egress | What it does |
+|---|---|---|---|
+| **BUILD** | operator (`dr-vps build`) | controlled (fetch upstream image) | fetch → verify sha256 → bake → digest → register a golden |
+| **RUN** | operator or watcher | none (fenced) | clone an overlay off a pinned base (golden or snapshot), boot a throwaway VM |
+| **CONTROL** | the agent (`rigctl`) | none (fenced) | submit gated verbs to a never-root watcher |
+
+The agent never touches the BUILD plane. Goldens are operator-supplied and immutable.
+
+---
+
+## What the agent can do
+
+Abridged, for orientation. The **drift-tested complete surface** is
+[`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md), kept code-true by `tests/agent-guide.bats`; the
+authoritative verb tables are `VM_VERBS` + `GLOBAL_VERBS` in `src/drvps_rigctl.py` (on any drift, the
+code wins). No sudo, no libvirt, no host filesystem access through the rig.
+
+```bash
+# discover
+rigctl distros                                   # goldens the operator built: id  distro  built_at
+rigctl version                                   # rig version + which build is live
+
+# lifecycle
+rigctl create <name> <distro> [ttl] [mem] [cpus] [--class service] [--idem KEY]
+rigctl use <name> --from-snap <snap-id> [--ttl H] [--mem M] [--cpus N] [--restore-secrets]
+rigctl list
+rigctl status <id>                               # state | generation | artifact_id | egress_gen
+rigctl inspect <id>                              # host-side facts; diagnoses BROKEN/undefined VMs
+rigctl wait <id>                                 # boot + cloud-init + ssh; names WHY on timeout
+rigctl recreate <id> [--idem KEY]                # drop overlay, re-clone the pinned base
+rigctl destroy <id> [--idem KEY]
+
+# run things in the guest
+rigctl exec <id> 'cmd'                           # unrestricted INSIDE the fenced guest
+rigctl exec-detach <id> 'cmd'                    # -> a job id, survives the per-exec cap
+rigctl exec-status <job>
+rigctl exec-output <job>
+rigctl exec-errors <job>
+rigctl push <id> <localfile> <remote>
+rigctl pull <id> <remote>                        # raw bytes to stdout, binary-safe, bounded
+
+# see what the guest is doing
+rigctl console-dump <id>                         # bounded serial-console snapshot
+
+# snapshots (yours only, content-addressed)
+rigctl snapshot <vm> [--keep-secrets] [--notes STR] [--idem KEY]
+rigctl snap-ls
+rigctl snap-show <id-or-name>
+rigctl snap-rm <id-or-name> [--idem KEY]
+
+# request an egress opening (drvpsvc members; a root operator decides)
+rigctl egress add-splice <host> [port]
+rigctl egress remove-splice <host> [port]
+rigctl egress list
+rigctl egress status <reqid>
 ```
-git clone <this-repository-url> distro-rig-vps   # fill in the canonical URL at release
+
+`inspect`, `console-dump` and `wait` are the primary "what is my guest doing" tools — `wait` returns
+a structured reason (`no-ip`, `ssh-probe-failed`, …) instead of a bare timeout.
+
+### What the rig does not expose
+
+- The rig API does not surface the host journal or raw libvirt state, and in the default
+  private-result mode one member cannot read another's result payloads. Under the legacy
+  `DR_VPS_RESULT_PRIVATE=0` opt-out, result envelopes become group-readable.
+- Guests get no general internet route — only the cache, the configured mock ports, and any
+  operator-approved splice destination.
+- Before an agent-requested guest→host channel opens, the gate proves a **positive closed shape**
+  over the live domain XML: only whitelisted device classes plus benign libvirt auto-defaults, no
+  `qemu:` namespace, storage restricted to the registered overlay, seed ISO and pinned base with no
+  mirror, network-backed disk or unexpected host path, and every serial and console a `pty`. The
+  full list is under [Security model](#security-model).
+
+### Operator-visible
+
+```bash
+sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps doctor    # capability + golden integrity + health
+sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps list
+sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps console <id>   # break-glass serial attach
+systemctl status drvps-rigctl
+journalctl -u drvps-rigctl
+```
+
+Plus the audit trail (`…/spool/audit.log`), bounded console logs, and `drvps-top` — a read-only
+dashboard (operator TUI + member viewer over one frozen feed contract). `drvps-top` is offline-tested;
+its live publisher/viewer run is still pending (see [STATUS.md](STATUS.md)).
+
+---
+
+## Quick start (operator)
+
+Evaluate this on a spare or nested KVM host with a disposable account — not on a machine you care
+about. The installer is a privileged, host-modifying one-time step.
+
+**1. Stage the tree root-owned.** The installer refuses to run from a user-owned checkout, by
+design — root executes these files.
+
+```bash
+git clone https://github.com/shafir-info/distro-rig-vps.git distro-rig-vps
 sudo install -d -o root -g root -m 0755 /opt/distro-rig-vps
 sudo cp -a distro-rig-vps/. /opt/distro-rig-vps/
 sudo chown -R root:root /opt/distro-rig-vps
 sudo chmod -R u=rwX,go=rX /opt/distro-rig-vps
 sudo restorecon -RF /opt/distro-rig-vps 2>/dev/null || true   # SELinux hosts
 ```
-2. Install (creates the `drvps` user, the `simnet` net, the deny-by-default nft + squid cache with
-   SSL-bump, the spool + `drvpsctl` group, and the ingress-socket (`drvps-rigsubmit.socket`) +
-   watcher + reaper units):
-```
+
+**2. Install.**
+
+```bash
 sudo /opt/distro-rig-vps/bin/dr-vps-setup --yes
 ```
-3. Re-login (group changes need a fresh session), then build a golden (the agent cannot build —
-   `build` runs on the host BUILD plane, by design):
-```
+
+**3. Re-login** (group changes need a fresh session), then build a golden. The agent cannot build —
+`build` runs on the host BUILD plane, by design.
+
+```bash
 sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps build /opt/distro-rig-vps/etc/recipes/fedora44.json
 ```
-4. Let the agent drive the loop with no sudo: add the agent user to `drvpsctl`, then re-login as it:
-```
+
+**4. Grant an agent access**, then have it re-login.
+
+```bash
 sudo usermod -aG drvpsctl <agent-user>
 ```
 
-## Operating
+Step-by-step first install with the known papercuts (`--force-squid`, SELinux labeling, firewalld):
+[`docs/INSTALL-RUNBOOK.md`](docs/INSTALL-RUNBOOK.md). Updating a deployed rig:
+[`docs/UPDATE-RUNBOOK.md`](docs/UPDATE-RUNBOOK.md).
 
-### As the agent (no sudo, no KVM) — the normal path
-`rigctl` submits one validated request over the `drvps` ingress socket (the agent has no
-filesystem write to the spool); the `drvps` watcher executes it; the result comes back. The agent can drive any guest into any state and reset it within a **bounded host-facing
-surface** (the confinement still relies on libvirt/qemu, a root egress unit + periodic nft re-assert,
-and the privileged installer -- not a zero-trust boundary):
-`create` takes a human NAME but returns the VM **id** (`drvps-vm-...`) -- every other verb takes
-the id (the name is a label; see `docs/AGENT-GUIDE.md`):
-```
-vmid=$(rigctl create myvm fedora44 | jq -r 'select(.status=="ok" and .exit_code==0).stdout' | tr -d '[:space:]')
-rigctl wait "$vmid"
-rigctl exec "$vmid" 'dnf -y install httpd && systemctl enable --now httpd'
-rigctl exec "$vmid" 'rm -rf /var/lib/* ; echo c > /proc/sysrq-trigger'
-rigctl recreate "$vmid"
-rigctl exec "$vmid" 'getent passwd marker || echo CLEAN'
-rigctl push "$vmid" ./local-file /tmp/remote-file
-rigctl pull "$vmid" /etc/os-release
-rigctl console-dump "$vmid"
-rigctl destroy "$vmid"
+### What the installer changes on your host
+
+| Change | Purpose |
+|---|---|
+| `drvps` service account + `drvpsctl` group | runs the rig (never root); grants mediated agent access |
+| systemd units: `drvps-rigsubmit.socket`, watcher, reaper, `drvps-egress` oneshot + timer | ingress, execution, TTL cleanup, fence re-apply |
+| libvirt network `simnet` (bridge `drvps0`) | isolated guest network, internal DNS off |
+| nftables ruleset | deny-by-default guest egress |
+| squid + a name-constrained rig CA | allowlisted, SSL-bumping package cache |
+| firewalld rich rules + zone binding (if firewalld is active) | keeps guest→cache reachable |
+| `/opt/distro-rig-vps` | the installed program tree (root-owned) |
+| state + spool directories | goldens, overlays, store DB, requests/results, audit log |
+
+`dr-vps-setup` is idempotent and re-entrant; it also supports `--reapply-egress` and `--uninstall`
+(uninstall destroys only domains proven store-owned, by UUID).
+
+### Host requirements
+
+```text
+qemu-kvm  libvirt  virt-install  virt-customize (guestfs-tools)  qemu-img
+cloud-image-utils (cloud-localds)  genisoimage  nftables  squid  openssl
+xmllint (libxml2)  jq  sqlite3  flock  inotify-tools  acl (setfacl/getfacl)  python3  bash (4.4+)  ssh
 ```
 
-### As the operator / `drvps` (the underlying CLI)
-```
+Test suite additionally needs `bats` and `shellcheck`.
+
+### The operator CLI
+
+```bash
 sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps doctor
 sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps build <recipe.json>
 sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps verify <file> <sha256> [sig]
@@ -114,161 +368,245 @@ sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps recreate <id>
 sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps destroy <id>
 ```
 
+Note the difference: the **operator** CLI takes flags (`--ttl H`); the **agent** `rigctl create`
+takes positionals (`create <name> <distro> [ttl] [mem] [cpus]`).
+
+---
+
 ## Multi-distro
-The core is distro-agnostic; per-distro specifics live in a **recipe** (`etc/recipes/`) keyed by a
-package-manager **family**. Nine recipes ship: `fedora44`, `centos9`, `rocky9` (dnf);
-`debian13`, `ubuntu22`, `ubuntu24`, `ubuntu26` (apt); `opensuse-leap` (zypper); `alpine` (apk).
-Each references a minimal cloud image + an `upstream_sha256` (fail-closed): some carry `PIN_ME`
-placeholders -- the **operator must pin** the vendor sha before building (the build refuses until
-`sha256sum` matches).
+
+The core is distro-agnostic; every per-distro specific lives in a **recipe** (`etc/recipes/`) keyed
+by package-manager **family**. Nine recipes ship — and their verification levels genuinely differ:
+
+| Recipe | Family | Upstream sha | Status |
+|---|---|---|---|
+| `fedora44`, `centos9` | dnf | pinned | **LIVE** — built and driven through the full nested bar |
+| `ubuntu22`, `ubuntu24`, `ubuntu26` | apt | pinned | **LIVE** — built on 12 GB goldens via recipe `disk_size` |
+| `rocky9` | dnf | `PIN_ME` | family LIVE; **operator must pin the vendor sha before building** |
+| `debian13` | apt | `PIN_ME` | family LIVE; **operator must pin the vendor sha before building** |
+| `opensuse-leap` | zypper | `PIN_ME` | **SEAM** — family profile offline-tested, live acceptance pending |
+| `alpine` | apk | `PIN_ME` | **SEAM** — family profile offline-tested, live acceptance pending |
+
+`upstream_sha256` is **fail-closed**: a build refuses to proceed until `sha256sum` matches, so a
+`PIN_ME` recipe cannot silently build something unverified.
 
 An optional `disk_size` (a qemu-img size like `"12G"`) **grows the golden's virtual disk** at build
-time — resized after the sha verify (so `upstream_sha256` still checks the original download, no
-re-pinning) and before bake/digest, so every VM cloned from the golden gets the bigger disk and
+time — applied *after* the sha verify (so `upstream_sha256` still checks the original download, no
+re-pinning) and *before* bake/digest, so every VM cloned from that golden gets the bigger disk and
 cloud-init `growpart` expands the guest root on first boot. The three `ubuntu*` recipes set
-`"disk_size": "12G"` because the stock ubuntu cloud image (~2–3.5 GB root) is too small for the rig
-install; `fedora44`/`centos9` ship a big enough disk already. Ubuntu's cloud-image URLs are
-**rolling**, so `upstream_sha256` drifts when the vendor republishes — if a build fails on a sha
-mismatch, re-pin it from the vendor `SHA256SUMS` in the same directory as `upstream_url`.
+`"disk_size": "12G"` because the stock Ubuntu cloud image (~2–3.5 GB root) has no room for the rig
+install; `fedora44`/`centos9` ship a large enough disk already. Ubuntu's cloud-image URLs are
+**rolling**, so `upstream_sha256` drifts when the vendor republishes — on a sha mismatch, re-pin from
+the vendor `SHA256SUMS` beside `upstream_url`.
 
-To add a distro: drop a recipe with its `family`, minimal image URL + sha, an optional `disk_size`,
-and (for dnf/zypper mirrorlist distros) a `repo_content` pinning the official master; then add that
-master to `etc/fleet.json` `mirror_allowlist` and re-apply the egress (below). No code change.
+**To add a distro within one of the four existing package-manager families** (dnf, apt, zypper, apk):
+drop a recipe with its `family`, minimal cloud-image URL + sha, an optional `disk_size`, and (for
+dnf/zypper mirrorlist distros) a `repo_content` pinning the official master; add that master to
+`etc/fleet.json` `mirror_allowlist`; re-apply the egress. **No runtime code change is needed within
+an existing family** — a brand-new package-manager family does need an implementation.
 
-## The cache (compact base + warm cache, not a TB mirror)
-The guest reaches **only** the squid proxy. squid runs the rig's own **cache CA** (baked into every
-golden's trust) and **SSL-bumps** the allowlisted HTTPS mirrors, so package files are **cached and
-reused across VMs**. Integrity is unaffected — the guest's package manager still GPG-verifies the
-cached bytes (cache = speed, never trust). `dr-vps verify` validates any binary (sha256 + optional
-GPG), fail-closed.
+---
 
-## Egress allowlist (and not re-running the full installer)
-The deny-by-default allowlist lives in `etc/fleet.json` (`mirror_allowlist`). To add a distro
-master or an external host (e.g. an npm registry) **without a full reinstall**:
-```
+## Networking: fenced guests, working package installs
+
+A test VM has no general route to the host, its siblings, or the internet. By default it can reach
+only the rig's package cache and the configured mock ports; a root operator may additionally approve
+explicit splice destinations. The four baseline layers below are driven by the operator-owned
+`etc/fleet.json` (nothing is hardcoded in code); approved splices are added separately, from the
+root-controlled egress request store:
+
+1. **Isolated libvirt network `simnet`** — own bridge (`drvps0`), DHCP on, internal DNS off.
+2. **nftables deny-by-default** — only the `simulated_allow` cache CIDR/port and the configured mock
+   ports are opened; everything else, IPv6 included, is dropped by policy.
+3. **A squid cache** owning the whole `squid.conf`, with a method/port/dstdomain-constrained,
+   SSRF-checked mirror allowlist. It **SSL-bumps** allowlisted HTTPS mirrors so package files are
+   cached and reused across VMs. Integrity is unaffected: the guest's package manager still
+   GPG/Release-verifies the cached bytes — **cache is speed, never trust**.
+4. **VM↔VM L2 isolation** via `<port isolated='yes'/>` on the NIC (nftables is L3-only).
+
+The fence is re-applied every boot and re-verified every ~120 s by a root `drvps-egress` oneshot +
+timer, which re-stamps a world-readable generation marker on tmpfs. The non-root rig can read but not
+forge it; if the marker is missing or stale, VM creation and guest-exec **fail closed** (exit 24).
+
+Beyond the default allowlist, a `drvpsvc` member can *request* a splice destination with
+`rigctl egress add-splice`; it stays closed until a root operator reviews and approves it. That
+feature is off until an operator opens a destination.
+
+### Adding an allowlist entry without a full reinstall
+
+```bash
 sudo /opt/distro-rig-vps/bin/dr-vps-setup --reapply-egress
 ```
+
 That regenerates the squid allowlist + nft and reloads the units. **Caveat:** if the change adds an
-HTTPS mirror, the cache CA's nameConstraints must widen, so the CA is **rotated** — existing goldens
-trust the *old* CA, so HTTPS-through-squid will fail for them until they are **rebuilt**. A change that
-only touches nft/non-HTTPS allowlisting leaves goldens unaffected.
+HTTPS mirror, the cache CA's `nameConstraints` must widen, so the CA is **rotated** — existing
+goldens trust the *old* CA, so HTTPS-through-squid fails for them until they are **rebuilt**. A change
+touching only nft or non-HTTPS allowlisting leaves goldens unaffected.
 
-## Security model (brief)
-- **SINGLE-AGENT trust domain (deployment contract).** `drvpsctl` is ONE trust domain: add exactly
-  **one** agent principal to it. Within that group the request layer is owner-scoped (S1a — the
-  canonical statement lives in [STATUS.md](STATUS.md) "Trust model"): every VM mutation and
-  guest-content verb (`create`/`destroy`/`recreate`/`exec`, detached jobs, `push`/`pull`/
-  `console-dump`, `snapshot`/`use`) acts only on the requester's own VMs, and result payloads
-  default to a **private result store** (each result `0600` + a POSIX ACL granting only the
-  requesting account; `DR_VPS_RESULT_PRIVATE=0` is the legacy group-readable opt-out for a
-  single-tenant rig or a spool fs without ACLs). What stays global: the reads
-  (`list`/`status`/`inspect`/`wait`/`distros`/`version`) are not peer-filtered, and the rig remains
-  one confinement domain (see `CONCEPT.md` §6/§8); goldens are operator-only and gate-protected.
-  Do **not** place mutually-distrusting agents in `drvpsctl` expecting full per-agent isolation —
-  owner-filtering of **every** verb is out of Phase-2 scope.
-- The agent's only host capability is submitting a validated request over the drvps ingress
-  socket (`drvps-rigsubmit`, `SocketGroup=drvpsctl`). It has **no filesystem write to the spool**:
-  `requests/` is `drvps`-only `0700`, so it can never plant a poison entry a never-root watcher
-  couldn't reclaim; it only **reads back its own result** from `results/` (private ACL by default).
-- The watcher runs **as `drvps`, never root**, executes only a **fixed verb whitelist**, and **gates
-  every VM verb**. The gate has two tiers: **every** gated verb gets the **live-domain identity bind**
-  (UUID + primary disk + backing golden — so a verb can never hit an unrelated libvirt domain);
-  **guest-I/O verbs** (`exec`/`push`/`pull`/`wait`/`console-dump`) get an **additional closed-shape
-  proof** (on *only* `simnet`, no non-allowlisted device or host channel, fresh egress). `console-dump`
-  is **guest-exec-gated**, not merely lifecycle: it returns the guest's serial output to the agent (a
-  guest→host data channel), so it must pass the full closed-shape proof. `exec`'s command is unrestricted
-  because it is confined to the disposable, egress-fenced VM, and `recreate` resets it from the
-  verified golden.
+---
 
-## Recovery / troubleshooting
+## Security model
+
+Full design and rationale: [`CONCEPT.md`](CONCEPT.md). Canonical trust boundaries:
+[`STATUS.md`](STATUS.md). Reporting: [`SECURITY.md`](SECURITY.md).
+
+<p align="center">
+  <img src="media/boundary-card.svg" width="880"
+       alt="Side-by-side comparison. On the host: an ordinary unprivileged account, not in wheel, kvm or libvirt; /dev/kvm not readable; no write access to the spool; its only rig access is the submit socket and a fixed verb list. Inside the guest: uid 0, actual root; real systemd and real kernel; free to install, break, panic and corrupt; recreate re-clones the pinned base; no general route to host or internet.">
+</p>
+
+**One rig is ONE agent trust domain.** `drvpsctl` is a single trust domain — add exactly **one**
+agent principal to it. Within that group the request layer is owner-scoped (S1a): every VM mutation
+and guest-content verb (`create`/`destroy`/`recreate`/`exec`, detached jobs, `push`/`pull`/
+`console-dump`, `snapshot`/`use`) acts only on the requester's own VMs, and result payloads default
+to a private result store (each result `0600` plus a POSIX ACL granting only the requesting account;
+`DR_VPS_RESULT_PRIVATE=0` is the legacy group-readable opt-out). What stays global: the read verbs
+(`list`/`status`/`inspect`/`wait`/`distros`/`version`) are not peer-filtered, and the rig remains one
+confinement domain at the network/hypervisor layer. **Do not co-tenant mutually-distrusting agents.**
+
+**The agent's only capability over the rig** is submitting a validated request over the ingress
+socket (`drvps-rigsubmit`, `SocketGroup=drvpsctl`). It has **no filesystem write to the spool** —
+`requests/` is `drvps`-only `0700`, so it can never plant a poison entry a never-root watcher could
+not reclaim. It reads back only its own result in the default private mode.
+
+**The watcher runs as `drvps`, never root**, executes only a fixed verb whitelist, and applies the
+authorization path appropriate to each verb:
+
+- **Identity bind** — the live libvirt domain's UUID, primary disk and pinned base artifact must
+  match the store row, so a verb can never hit an unrelated domain.
+- **Closed-shape proof** — additionally required for guest-I/O verbs
+  (`exec`/`push`/`pull`/`wait`/`console-dump`): a *positive* bound on every channel the domain could
+  use to reach the host, fleet or net — `simnet`-only interfaces with port isolation, a positive
+  device whitelist, no `qemu:` namespace, emulator under `/usr/`, no disk mirror/network-source/host
+  path, closed `/domain` shape, all serials `pty`, egress generation fresh. Malformed XML fails
+  **closed**. `console-dump` needs this tier, not merely the lifecycle one, because it returns guest
+  bytes to the agent.
+- **Deliberate exceptions** — `destroy` and `inspect` gate *internally* (conditionally), and `status`
+  is an ungated pure store read. A raw lifecycle gate requires a live domain and would refuse exactly
+  the broken or undefined VMs those verbs exist to clear and diagnose.
+
+`exec`'s command is unrestricted precisely *because* it is confined to a disposable, egress-fenced
+VM that `recreate` resets from a verified pinned base.
+
+**Root is confined to the installer and the egress-control paths:** the one-time `dr-vps-setup`
+(eval-free argv, validated privileged env, physical install path with a pre-source preflight,
+`env -i` re-exec against `BASH_ENV`/`BASH_FUNC_*`, fd-based race-free create/own), the recurring
+`drvps-egress` oneshot that re-applies the nft fence, the explicitly operator-invoked
+`drvps-egress-approve` (the only component that opens a splice sink), and the one-time
+`drvps-egress-migrate`. The agent-facing runtime — watcher, accepter, reaper — is never root.
+
+### Explicitly **not** claimed
+
+- **Not per-agent authorization.** Result payloads are per-owner-private by default, but the read
+  verbs are not peer-uid access-controlled. A true multi-agent rig would owner-filter every verb —
+  out of scope.
+- **Not zero-trust guest confinement.** Confinement relies on libvirt/qemu, a root egress unit with a
+  periodic re-apply, and the privileged installer. The `nft`-flush window is *bounded*, not
+  eliminated: a non-root rig cannot detect a flush between ticks.
+- **Not a boundary against a root attacker on the host.** The egress fence is a test-confinement
+  tool.
+- **SSL-bump means the rig's squid sees guest TLS to the allowlisted mirrors** — accepted for a test
+  rig; the guest still GPG-verifies everything.
+- **The watcher is trusted infrastructure.** It owns the state (`0700 drvps`); a hostile watcher is
+  outside the model.
+- **Deferred:** a broker, mutually distrusting tenants, provider-level quota/billing, and a remote
+  provider. The landed service plane does already include a live-verified per-account service-VM
+  quota gate.
+
+---
+
+## Troubleshooting
+
 - **Watcher:** `systemctl status drvps-rigctl` · `journalctl -u drvps-rigctl` · the audit trail at
-  `…/spool/audit.log` (a processed request is `received` then `ok`/`rejected`/`preempted`/`duplicate`,
-  timestamped; size-rotated to `.1`. A request too malformed to yield a reqid leaves no audit line.).
-- **`rigctl` timed out:** it now says whether the request was *claimed* (watcher running it / died
-  mid-op) or *never claimed* (watcher down).
+  `…/spool/audit.log` (a processed request is `received` then `ok`/`rejected`/`preempted`/
+  `duplicate`, timestamped; size-rotated to `.1`. A request too malformed to yield a reqid leaves no
+  audit line.)
+- **`rigctl` timed out:** the envelope says whether the request was *claimed* (watcher running it or
+  died mid-op) or *never claimed* (watcher down).
 - **Cache:** `squid -k parse` · `squid -z` (re-init cache_dir) · `du -sh /var/spool/squid`.
 - **Broken VMs:** `dr-vps list` shows `broken`; clear with `dr-vps destroy <id>` (the reaper also
-  reaps expired broken VMs). **Stuck egress after reboot:** `systemctl status drvps-egress`.
-- **Failed build:** re-run `dr-vps build <recipe>` (idempotent; fail-closed on a bad/unpinned sha).
-
-## Known limitations / deferrals (honest)
-Every limitation, trust boundary, and deferral is maintained in **one place**:
-[STATUS.md](STATUS.md). Headline items to know before installing:
-- **One rig = one agent trust domain.** Owner-scoping (S1a) binds each member's VMs, snapshots,
-  actions, and result payloads to the requesting account (results per-owner-ACL private by
-  default, group-readable only under the legacy `DR_VPS_RESULT_PRIVATE=0` opt-out), but the read
-  verbs stay unfiltered and the rig is ONE confinement domain — never co-tenant
-  mutually-distrusting agents.
-- **firewalld hosts are configured automatically (DR-2):** firewalld's REJECT outranks the rig's
-  nft ACCEPT for guest->cache traffic, so on a firewalld-active host the package cache would be
-  unreachable from guests. The installer's `step_firewalld` adds the scoped rich rules + persists
-  the bridge's zone binding for you (idempotent; a no-op when firewalld is inactive). Verified by a
-  mock-seam suite; a real firewalld-host run is still pending (STATUS.md). Fallback/manual commands
-  and the one remaining open item (a real https-through-proxy self-test) are in docs/INSTALL-RUNBOOK.md.
-- **The egress fence is a test-confinement tool, not a security boundary against a host root.**
-  A root re-apply timer bounds (not eliminates) the nft-flush window.
-- **SSL-bump** means the rig's squid sees guest TLS to the allowlisted mirrors (accepted for a
-  test rig; the guest's package manager still GPG-verifies everything).
-- **openSUSE/zypper needs a non-redirecting mirror pinned**; zypper/apk paths are seam-tested,
-  not yet live-validated.
+  reaps expired broken VMs).
+- **Stuck egress after reboot:** `systemctl status drvps-egress`.
+- **Failed build:** re-run `dr-vps build <recipe>` — idempotent, fail-closed on a bad or unpinned sha.
 
 ## Testing
-```
+
+```bash
 bats tests/
+bash tests/release-gate.sh        # the canonical offline runner: bats + the python and sh suites
 sudo -u drvps -H env DRVPS_LIVE=1 /opt/distro-rig-vps/tests/acceptance/live-fedora44.sh --smoke
 DRVPS_LIVE=1 /opt/distro-rig-vps/tests/acceptance/live-rigctl.sh
-# shellcheck: documented per-file suppressions (same commands CI runs). SC2016 (single-quoted
-# templates emitted for the guest shell) is intentional in snapshot.sh + image.sh.
-shellcheck -x -s bash --exclude=SC2163,SC2012 bin/dr-vps-setup
-shellcheck -x -s bash --exclude=SC2034 src/dr_vps_domain.sh
-shellcheck -x -s bash --exclude=SC2016 src/dr_vps_snapshot.sh
-shellcheck -x -s bash --exclude=SC2016 src/dr_vps_image.sh
-shellcheck -x -s bash bin/dr-vps bin/rigctl bin/drvps-rigctl bin/drvps-rigreaper bin/drvps-rigsubmit bin/drvps-top bin/drvps-top-operator bin/drvps-top-publish bin/make-pack.sh tools/backup.sh tools/reclaim-goldens.sh src/dr_vps_api.sh src/dr_vps_doctor.sh src/dr_vps_egress.sh src/dr_vps_gate.sh src/dr_vps_identity.sh src/dr_vps_net.sh src/dr_vps_netgroup.sh src/dr_vps_reaper.sh src/dr_vps_remote.sh src/dr_vps_storage.sh src/dr_vps_store.sh
-shellcheck -x -s bash --exclude=SC2034 tools/drvps-top   # read-target field vars (bash TUI)
-# the bin/ python entry points (drvps-egress-approve, drvps-egress-migrate, drvps-skill-install) are ast-checked, not shellchecked
 ```
-(`live-fedora44.sh` runs as the service user — the `-H` matters, the VM ssh key is found via HOME;
-`live-rigctl.sh` runs as a `drvpsctl` member. See USAGE §8.)
-The agent runs the seamed suite (no KVM). Live acceptances are operator-run.
+
+`live-fedora44.sh` runs as the service user (the `-H` matters — the VM ssh key is found via `HOME`);
+`live-rigctl.sh` runs as a `drvpsctl` member. See USAGE §8. The agent runs the seamed suite (no KVM);
+live acceptances are operator-run. CI runs the offline gate plus `shellcheck` with documented
+per-file suppressions — the exact command list is in `.github/workflows/ci.yml`.
 
 ## Layout
-```
+
+```text
 bin/dr-vps           operator/drvps CLI
 bin/dr-vps-setup     privileged one-time installer (+ --reapply-egress, --uninstall)
 bin/rigctl           agent-side client (socket submit + result read; no sudo/KVM)
-bin/drvps-rigsubmit  the ingress-accepter launcher (socket-activated, runs as drvps)
-bin/drvps-rigctl     the watcher launcher (systemd, runs as drvps)
-bin/drvps-rigreaper  the TTL reaper (timer, runs as drvps)
-bin/drvps-top        read-only rig dashboard: member viewer / -operator (bash TUI) / -publish (unit)
+bin/drvps-rigsubmit  ingress accepter launcher (socket-activated, runs as drvps)
+bin/drvps-rigctl     watcher launcher (systemd, runs as drvps)
+bin/drvps-rigreaper  TTL reaper (timer, runs as drvps)
+bin/drvps-top        read-only dashboard: member viewer / -operator (bash TUI) / -publish (unit)
 bin/drvps-egress-approve   root operator: review + YES-gated open of a splice destination
 bin/drvps-egress-migrate   operator one-shot: egress request store v1 -> v2 migration
-bin/drvps-skill-install     install the drvps agent skills pack (self-documentation)
+bin/drvps-skill-install    install the drvps agent skills pack (self-documentation)
 src/dr_vps_api.sh    the LOCKED dr_vps_* signature + seam contract
 src/dr_vps_*.sh      identity store doctor image storage net domain gate remote reaper egress
-src/drvps_rigctl.py  the python watcher (privilege gateway: decide() + event loop; egress dispatch)
+src/drvps_rigctl.py  the watcher (privilege gateway: decide() + event loop; egress dispatch)
 src/drvps_rigsubmit.py  the ingress accepter (the ONLY agent write path into the spool)
 etc/recipes/         per-distro golden recipes (family-keyed)
 etc/fleet.json       egress inventory + mirror/splice allowlist (config)
-tests/               seamed suite (23 suites; count in STATUS.md) + acceptance/ + dogfood/ + container e2e
+tests/               seamed suite (23 bats suites) + acceptance/ + dogfood/ + container e2e
 tools/               drvps-top feed/publish/view + egress model/req/member/layout + maintainer utils
+media/               share kit: the recorded demo, the diagrams, and the tools that generate them
+handout/             consumer-facing copies of the agent + orchestrator guides (drift-tested)
+share/skills/        the drvps agent skills pack (installed by bin/drvps-skill-install)
 .github/workflows/   CI (offline suite + shellcheck, no KVM needed)
-docs/                runbooks, agent/orchestrator guides, concept docs, provenance
-CONCEPT*.md STATUS.md CHANGELOG.md LESSONS-LEARNED.md
+docs/                runbooks, agent/orchestrator guides, design docs, provenance
+README.md .gitignore this front door; the repository ignore rules
+VERSION  LICENSE     the version string; the GPL-3.0-or-later text
+CONCEPT.md CONCEPT-FORK.md CONCEPT-OBSERVABILITY.md CONCEPT-VM-CONTRACT.md SPEC-DIAG.md
+STATUS.md USAGE.md CHANGELOG.md SECURITY.md TODO.md        see the documentation map below
+LESSONS-LEARNED.md LESSONS-GENERALIZED.md                  engineering retrospectives
 ```
+
+## Documentation map
+
+| Document | What it is |
+|---|---|
+| **This README** | the front door: what it is, the boundary, quickstart |
+| [`CONCEPT.md`](CONCEPT.md) | authoritative design + security model |
+| [`STATUS.md`](STATUS.md) | **authoritative** per-subsystem verification, trust boundaries, deferrals |
+| [`USAGE.md`](USAGE.md) | install / operate / drive-as-agent / troubleshoot, in depth |
+| [`CHANGELOG.md`](CHANGELOG.md) | the release record |
+| [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md) | the drift-tested complete `rigctl` reference |
+| [`docs/ORCHESTRATOR-GUIDE.md`](docs/ORCHESTRATOR-GUIDE.md) | service-plane contract for a long-lived consumer |
+| [`docs/INSTALL-RUNBOOK.md`](docs/INSTALL-RUNBOOK.md) | first install on a real host, step by step |
+| [`CONCEPT-OBSERVABILITY.md`](CONCEPT-OBSERVABILITY.md) | console capture + the `inspect` contract |
+| [`CONCEPT-VM-CONTRACT.md`](CONCEPT-VM-CONTRACT.md) | the VM lifecycle/console contract |
+| [`media/README.md`](media/README.md) | the share kit and how every asset was produced |
+| [`SECURITY.md`](SECURITY.md) | private vulnerability reporting + scope guidance |
+| [`TODO.md`](TODO.md) | UX/quality backlog |
 
 ## License, author, provenance
 
 Copyright (c) 2026 **Alexander Shafir** <<alexander@shafir.info>> — <https://www.shafir.info>.
-Licensed under the **GNU GPL v3 or later** ([LICENSE](LICENSE)): you may use, study, modify, and
+Licensed under the **GNU GPL v3 or later** ([LICENSE](LICENSE)): you may use, study, modify and
 redistribute this software; if you distribute it (modified or not) you must keep the copyright
 notices and provide the source under the same license — derivatives stay open.
 
-Vibe-coded with **Claude (Anthropic)** through a documented CONCEPT → PLAN → implement →
-external-adversarial-review workflow (~70+ review rounds; see [CHANGELOG.md](CHANGELOG.md)). The
-tree is clean-room first-party work — no vendored third-party code; the derivation audit is in
-[docs/PROVENANCE.md](docs/PROVENANCE.md).
+Developed with AI assistance (**Claude**, Anthropic) through a documented CONCEPT → PLAN →
+implement → external adversarial review workflow. Release claims are backed by the offline,
+container and live-KVM gates described in [STATUS.md](STATUS.md). The tree is clean-room first-party work — no vendored
+third-party code; the derivation audit is in [`docs/PROVENANCE.md`](docs/PROVENANCE.md).
 
 ## Sponsor
 
-Development of this project is sponsored by **[Soroban™](https://soroban.ua/)** — the Soroban
-school of mental arithmetic (Ukraine, with international branches).
+Development of this project is sponsored by **[Soroban™](https://soroban.ua/)** — the Soroban school
+of mental arithmetic (Ukraine, with international branches).

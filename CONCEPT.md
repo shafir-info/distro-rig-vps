@@ -41,6 +41,8 @@ bin/rigctl            AGENT client: submit one verb over the ingress socket, pol
 bin/drvps-rigsubmit   ingress-accepter launcher (sources env, execs the python accepter)
 bin/drvps-rigctl      watcher launcher (sources env, execs the python watcher)
 bin/drvps-rigreaper   TTL-reap + result-GC launcher
+bin/drvps-egress-approve  ROOT operator: review + YES-gated open of a splice sink (section 7)
+bin/drvps-egress-migrate  ROOT one-time: egress request store v1 -> v2 migration (section 7)
 
 src/dr_vps_api.sh       LOCKED contract: exit codes, env defaults, command seams, signatures
 src/dr_vps_identity.sh  canonical JSON, recipe hash, content-addressed golden digest
@@ -207,10 +209,14 @@ Key properties:
 ## 7. Never-root + a hardened install-time root path
 
 The agent-facing **runtime** -- watcher, ingress accepter, reaper -- runs as the unprivileged
-`drvps` service user (`User=drvps`, never UID 0, by explicit design). Root appears in exactly two
-places: the recurring `drvps-egress` oneshot + timer (re-applies the nft fence every boot and ~120s;
-loading nft rules cannot be done unprivileged -- see section 4), and the one-time `dr-vps-setup`,
-whose root-exec surface is hardened on every axis a root installer can be attacked through:
+`drvps` service user (`User=drvps`, never UID 0, by explicit design). Root appears ONLY in the
+installer and the egress-control paths -- never in anything the agent can reach: the recurring
+`drvps-egress` oneshot + timer (re-applies the nft fence every boot and ~120s; loading nft rules
+cannot be done unprivileged -- see section 4); the operator-invoked `drvps-egress-approve`, the only
+component that opens a splice sink (it writes root-owned namespaces and restarts squid); the
+one-time `drvps-egress-migrate` (egress request store v1 -> v2 migration; see
+docs/EGRESS-STORE-ARCH-UPGRADE.md); and the one-time `dr-vps-setup`, whose root-exec surface is
+hardened on every axis a root installer can be attacked through:
 
 - eval-free argv (`run`/`run_sh`; values are literal args, never re-parsed);
 - a validated privileged env (rig-namespace paths judged lexically with `realpath -ms`, non-root

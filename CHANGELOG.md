@@ -34,6 +34,12 @@ and the Deferred list below).
   permanent rich-rules (guest /24 → cache_cidr:cache_port + mock ports, read from fleet.json), binds
   drvps0 to its zone, and reloads — idempotent, query-before-add, a no-op when firewalld is inactive
   (`step_firewalld`). Replaces the manual two-rule workaround from 0.2.0's runbook.
+- **`media/` share kit.** A recorded terminal demo of the agent loop (host boundary → guest root →
+  a hand-written systemd unit that PID 1 runs → no internet → wreck the OS → recreate → clean),
+  three SVG cards (architecture, host-vs-guest boundary, social preview), ready-to-copy project
+  descriptions, and the tools that generate and gate them (`record-demo.sh`,
+  `record-demo-nested.sh`, `verify-cast.py`, `cast2text.py`, `cast2gif.py`, `make-cards.py`).
+  Documentation only — nothing in the runtime reads it.
 
 ### Security
 
@@ -137,6 +143,10 @@ published values (the shipped pins had drifted — Ubuntu's cloud-image URLs are
   idempotent one-shot). The approve tool and member path hardcode the fixed store anchor + service
   identity (no runtime path/command seam — a root CLI must not take a path-or-command door).
 - `VERSION` → 0.3.0.
+- **README rewritten** for a public audience: outcome-first opening, the recorded demo, an explicit
+  LIVE/SEAM/GATED verification table, and the security model stated with its boundaries.
+- **CONCEPT.md reconciled to the code** (§2, §7): the root-path enumeration now also names
+  `drvps-egress-approve` and `drvps-egress-migrate`, and the component list gains both.
 
 ### Fixed (S5 result-privacy verification + docs reconcile, 2026-07-17 — full-project review follow-ups)
 
