@@ -20,6 +20,12 @@ bash tests/release-gate.sh
 
 ## Checklist
 
+<!--
+For a documentation-only change, mark inapplicable items N/A and say what you did check --
+links, rendering, or regenerated media. The gate still applies to documentation that changes
+commands, verification claims, security boundaries, or generated media.
+-->
+
 - [ ] The offline gate passes on a clean tree.
 - [ ] shellcheck passes with only the documented per-file suppressions; files that are ASCII-only today stay ASCII-only.
 - [ ] I restarted or reinstalled each affected installed component and `dr-vps version` or `rigctl version` reports the build I tested — or this PR changes no installed component.

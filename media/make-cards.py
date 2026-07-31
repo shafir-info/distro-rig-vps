@@ -132,7 +132,7 @@ def social():
 
     facts = [
         "Real boot, PID 1 systemd, own kernel — not a container namespace",
-        "The driving user gets no sudo, no /dev/kvm, no libvirt",
+        "The rig grants it no host sudo, no /dev/kvm, no libvirt",
         "Deny-by-default egress; packages via an SSL-bumping cache",
         "Reset = re-clone of a digest-pinned base, not a repair",
     ]

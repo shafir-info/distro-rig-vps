@@ -24,6 +24,14 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: done
+    attributes:
+      label: What observable result would make this complete?
+      description: What you could run or see afterwards that you cannot today. Separates the outcome from any particular implementation.
+    validations:
+      required: false
+
   - type: dropdown
     id: area
     attributes:

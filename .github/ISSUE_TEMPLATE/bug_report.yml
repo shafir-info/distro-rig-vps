@@ -42,7 +42,7 @@ body:
         Paste the output of:
         ```
         . /etc/os-release; echo "$PRETTY_NAME"; uname -r; uname -m
-        systemd-detect-virt || echo "bare metal"
+        if virt=$(systemd-detect-virt 2>/dev/null); then echo "$virt"; else echo "bare metal"; fi
         grep -qE '\b(vmx|svm)\b' /proc/cpuinfo && echo "cpu virt: present" || echo "cpu virt: ABSENT"
         ```
       render: text
