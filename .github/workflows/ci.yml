@@ -17,7 +17,7 @@ jobs:
           openssl util-linux diffutils procps-ng acl iproute findutils
           coreutils tar gzip git shadow-utils util-linux-user hostname
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Syntax gates (bash -n + python ast, dispatched by shebang)
         run: |
