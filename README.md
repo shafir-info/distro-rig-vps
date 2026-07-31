@@ -575,6 +575,7 @@ bin/drvps-top        read-only dashboard: member viewer / -operator (bash TUI) /
 bin/drvps-egress-approve   root operator: review + YES-gated open of a splice destination
 bin/drvps-egress-migrate   operator one-shot: egress request store v1 -> v2 migration
 bin/drvps-skill-install    install the drvps agent skills pack (self-documentation)
+tools/drvps-update.sh      operator: update an installed rig to a git ref (state preserved)
 src/dr_vps_api.sh    the LOCKED dr_vps_* signature + seam contract
 src/dr_vps_*.sh      identity store doctor image storage net domain gate remote reaper egress
 src/drvps_rigctl.py  the watcher (privilege gateway: decide() + event loop; egress dispatch)
