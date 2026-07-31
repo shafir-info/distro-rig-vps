@@ -37,6 +37,10 @@ per-subsystem verification table.
   [README.md](drvps-top-share-fixtures/README.md) — corpus format and the validity cases;
   [MANIFEST.txt](drvps-top-share-fixtures/MANIFEST.txt) — the tracked corpus inventory.
 
+## Contributing
+- [../CONTRIBUTING.md](../CONTRIBUTING.md) — gates a change must pass, and the reconcile rules.
+- [../CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — Contributor Covenant 2.1.
+
 ## Process
 - [RELEASING.md](RELEASING.md) — the release checklist and the gates a release must pass.
 - [RELEASE-EVIDENCE.md](RELEASE-EVIDENCE.md) — per-release record of which gates were run, on what

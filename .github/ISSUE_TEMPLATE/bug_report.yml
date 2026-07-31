@@ -1,0 +1,101 @@
+name: Bug report
+description: Something in the rig does not behave as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Not for security problems.** Use private vulnerability reporting (Security tab) or the
+        address in [SECURITY.md](https://github.com/shafir-info/distro-rig-vps/blob/master/SECURITY.md) instead.
+
+        This rig's behaviour depends heavily on the host, so the fields below are what make a
+        report actionable on the first pass rather than the third.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Include the exact command and the full error, not a paraphrase.
+      placeholder: |
+        $ rigctl create demo fedora44
+        {"status": "error", "exit_code": 24, ...}
+        Expected the VM to be created.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: Which role were you acting as?
+      options:
+        - agent (drvpsctl member, using rigctl)
+        - operator (running dr-vps / dr-vps-setup)
+        - not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: host
+    attributes:
+      label: Host facts
+      description: |
+        Paste the output of:
+        ```
+        . /etc/os-release; echo "$PRETTY_NAME"; uname -r; uname -m
+        systemd-detect-virt || echo "bare metal"
+        grep -qE '\b(vmx|svm)\b' /proc/cpuinfo && echo "cpu virt: present" || echo "cpu virt: ABSENT"
+        ```
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: version
+    attributes:
+      label: Rig version
+      description: "`rigctl version` as the agent, or `dr-vps version` as the operator. Say if you are on a tag, a branch, or an untagged tree."
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor output
+      description: |
+        `sudo -u drvps -H /opt/distro-rig-vps/bin/dr-vps doctor`
+        Redact any host-specific addresses or paths you would rather not publish.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: guest
+    attributes:
+      label: Affected guest or golden
+      description: "The distro or recipe, and the `artifact_id` from `rigctl status <id>` if a VM exists. If the failure was during build or create, say where. Otherwise write 'not applicable'."
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: |
+        Whichever apply: `journalctl -u drvps-rigctl`, `/var/spool/distro-rig-vps/audit.log`, or
+        `rigctl console-dump <id>` for a guest that misbehaved. Before posting, redact
+        credentials, tokens, private addresses or paths, and any sensitive guest output.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked [STATUS.md](https://github.com/shafir-info/distro-rig-vps/blob/master/STATUS.md), and this describes behaviour that is wrong within the documented current scope -- not merely that a SEAM lacks live verification, that a GATED feature is off by default, or that a deferred capability is not implemented.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true

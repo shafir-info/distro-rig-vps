@@ -1,0 +1,52 @@
+name: Proposal
+description: Suggest a capability, a distro, or a change to the contracts
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [STATUS.md](https://github.com/shafir-info/distro-rig-vps/blob/master/STATUS.md) first — several things are already designed and
+        deliberately deferred or gated off, and the answer may be there with its reasoning.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do that you cannot do today?
+      description: The problem, not the solution. What blocks you now?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you have in mind
+      description: Rough is fine. Say if you would be willing to implement it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the rig?
+      options:
+        - agent path (rigctl verbs, the control loop)
+        - guest lifecycle (create, recreate, snapshots)
+        - networking (egress fence, package cache, splice)
+        - goldens and distro recipes
+        - installer or host setup
+        - observability (console, drvps-top, doctor)
+        - documentation or media
+        - something else
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Scope check
+      description: |
+        The project is a single-host rig with one agent trust domain. It is deliberately not a
+        multi-tenant platform, not a container runtime, and does not claim a zero-trust boundary.
+      options:
+        - label: My proposal does not require the rig to become a multi-tenant or zero-trust system, or I have said explicitly why that trade is worth reopening.
+          required: true

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/shafir-info/distro-rig-vps/security/advisories/new
+    about: Report privately. Never in a public issue. See SECURITY.md for the trust model that reports are triaged against.
+  - name: Question or evaluation help
+    url: https://github.com/shafir-info/distro-rig-vps/discussions
+    about: Ask here rather than opening an issue. Installing is a privileged, host-modifying step; check USAGE.md and docs/INSTALL-RUNBOOK.md first.
+  - name: What is verified, and what is not
+    url: https://github.com/shafir-info/distro-rig-vps/blob/master/STATUS.md
+    about: Per-subsystem LIVE / SEAM / GATED status, the trust boundaries, and every known deferral. SEAM means not yet live-proven; GATED means built but off by default.

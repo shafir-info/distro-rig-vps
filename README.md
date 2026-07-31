@@ -587,8 +587,10 @@ media/               share kit: the recorded demo, the diagrams, and the tools t
 handout/             consumer-facing copies of the agent + orchestrator guides (drift-tested)
 share/skills/        the drvps agent skills pack (installed by bin/drvps-skill-install)
 .github/workflows/   CI (offline suite + shellcheck, no KVM needed)
+.github/             issue + pull-request templates, dependabot (actions only)
 docs/                runbooks, agent/orchestrator guides, design docs, provenance
 README.md .gitignore this front door; the repository ignore rules
+CONTRIBUTING.md CODE_OF_CONDUCT.md   how to contribute; Contributor Covenant 2.1
 VERSION  LICENSE     the version string; the GPL-3.0-or-later text
 CONCEPT.md CONCEPT-FORK.md CONCEPT-OBSERVABILITY.md CONCEPT-VM-CONTRACT.md SPEC-DIAG.md
 STATUS.md USAGE.md CHANGELOG.md SECURITY.md TODO.md        see the documentation map below
@@ -610,6 +612,8 @@ LESSONS-LEARNED.md LESSONS-GENERALIZED.md                  engineering retrospec
 | [`CONCEPT-OBSERVABILITY.md`](CONCEPT-OBSERVABILITY.md) | console capture + the `inspect` contract |
 | [`CONCEPT-VM-CONTRACT.md`](CONCEPT-VM-CONTRACT.md) | the VM lifecycle/console contract |
 | [`media/README.md`](media/README.md) | the share kit and how every asset was produced |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | how to contribute, and the rules that are easy to trip over |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contributor Covenant 2.1 |
 | [`SECURITY.md`](SECURITY.md) | private vulnerability reporting + scope guidance |
 | [`TODO.md`](TODO.md) | UX/quality backlog |
 

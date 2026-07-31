@@ -1,0 +1,11 @@
+# Only GitHub Actions. The rig itself vendors no third-party code and has no package manifest
+# for dependabot to read -- its dependencies are host packages listed in the README and installed
+# or validated by setup and the runtime capability gates, not version-pinned in a manifest here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"
