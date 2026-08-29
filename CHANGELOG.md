@@ -144,7 +144,8 @@ published values (the shipped pins had drifted — Ubuntu's cloud-image URLs are
   identity (no runtime path/command seam — a root CLI must not take a path-or-command door).
 - `VERSION` → 0.3.0.
 - **README rewritten** for a public audience: outcome-first opening, the recorded demo, an explicit
-  LIVE/SEAM/GATED verification table, and the security model stated with its boundaries.
+  LIVE/SEAM/GATED verification table, and the security model stated with its boundaries; the
+  opening later reordered as a landing page.
 - **Public-facing verification surface.** The README gains a host-installer matrix, distinct from
   the guest-golden table and sourced from STATUS.md, so an evaluator can tell which host families
   the installer is actually proven on. `docs/RELEASE-EVIDENCE.md` records, per release, which gates

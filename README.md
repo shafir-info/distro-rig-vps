@@ -5,18 +5,18 @@
 [![CI](https://github.com/shafir-info/distro-rig-vps/actions/workflows/ci.yml/badge.svg)](https://github.com/shafir-info/distro-rig-vps/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-`distro-rig-vps` is a self-hosted KVM/libvirt rig that boots **disposable, real-boot Linux VMs**
-from **digest-pinned golden images** and hands an **unprivileged host user** — a CI job, a test
-harness, an **AI coding agent** — **root inside the guest**.
+Give a coding agent — or a CI job, or a test harness — **root inside a disposable, real-boot Linux
+VM**: install packages, run real systemd, rewrite the firewall, load kernel modules, wreck the OS —
+then `recreate`, and the machine is back to its pinned base.
 
-That user gets **no sudo, no `/dev/kvm`, and no libvirt access**. Its only capability over the rig is
-a constrained socket API. Inside the guest it is unrestricted: install packages, run systemd, rewrite
-the firewall, load kernel modules, corrupt the filesystem, panic the kernel — then `recreate`
-re-clones the same pinned base and the damage is gone.
+The rig **grants that account no host sudo, no `/dev/kvm`, no libvirt**. Its only capability over the
+rig is a constrained socket API. The guest has **no general route** to the internet, the host, or
+sibling guests — the default exceptions are the rig's own SSL-bumping package cache and the
+configured mock ports. So, by default, `dnf install` works and `curl https://example.com` does
+not.
 
-Guests have **no general route** to the internet, the host, or sibling guests. The fence is
-deny-by-default; package installs go through the rig's own **SSL-bumping cache**. So `dnf install`
-works and `curl https://example.com` does not.
+Self-hosted, on one Linux host with KVM/libvirt. Each VM is a copy-on-write overlay on a
+**digest-pinned base** — a golden image the operator built, or a snapshot captured from a VM.
 
 > Containers stop at the kernel boundary. This rig starts there.
 
@@ -37,17 +37,32 @@ works and `curl https://example.com` does not.
 
 ---
 
-## At a glance
+## Root in the guest — own kernel, own PID 1, wreck and recreate
 
-| | |
-|---|---|
-| **Real boot, PID 1 systemd, real kernel** | not a namespace — SELinux, firewall daemons, boot order all behave |
-| **Root in the guest** | the driving account has no sudo, no `/dev/kvm`, no libvirt, no write into rig state |
-| **Reset = re-clone of a pinned base** | not a repair, not a filesystem rollback — a fresh copy-on-write clone |
-| **Deny-by-default egress + package cache** | guests install packages through the cache; no general internet route |
-| **9 distro recipes** | 5 built and live-validated end to end; 4 ship unpinned — the operator pins the vendor sha first (see [Multi-distro](#multi-distro)) |
-| **784 offline tests / 23 suites, green** | plus live-KVM acceptance runs; per-subsystem truth in [STATUS.md](STATUS.md) |
-| **GPL-3.0-or-later, single host, one trust domain** | explicitly **not** a cloud, a container runtime, or a multi-tenant platform |
+**Inside the guest:**
+
+- `uid=0` on a real VM with its own kernel and a real PID 1 `systemd` — SELinux, firewall daemons
+  and boot order run on the guest's own kernel and boot, not in a shared-kernel namespace
+- install distro packages (`dnf`, `apt`) through the cache; author a unit and watch PID 1 start it
+- rewrite the firewall, load kernel modules, delete the package database and the tooling — the OS
+  is genuinely broken; the loop below can even panic the kernel
+- `recreate`: a fresh copy-on-write clone of the pinned base — not a repair, not a rollback; the
+  damage is gone
+- any golden the operator built: nine distro recipes ship, five built and live-validated end to end
+  (see [Multi-distro](#multi-distro))
+
+**On the host, the rig never grants:**
+
+- sudo, `/dev/kvm` or libvirt access — the recording shows its purpose-made account outside
+  `wheel`/`sudo`/`kvm`/`libvirt`, then checks non-interactive sudo and `/dev/kvm` readability
+- any write into rig state — the request spool is `drvps`-only `0700`; the agent's sole path is the
+  socket
+- a general internet route for the guest — deny-by-default egress; the package cache and the
+  configured mock ports are the only default exceptions
+- root to the watcher that executes the agent's verbs — it runs as `drvps`, never root
+
+The recording above shows the host probes, the unit, the blocked egress, the wreck and the
+`recreate`; the loop below adds the package install.
 
 <sub>*Latest stable release: `v0.2.0`. Current pre-release: `v0.3.0-beta.2`. Which gates ran, on
 what host, and what is knowingly unproven: [docs/RELEASE-EVIDENCE.md](docs/RELEASE-EVIDENCE.md).
@@ -55,7 +70,45 @@ Pre-1.0 — only the latest version is supported ([SECURITY.md](SECURITY.md)).*<
 
 ---
 
-## The full loop in one screen (real commands)
+## Why a VM and not a container
+
+If Docker is enough for the job, use Docker. Containers isolate processes on a shared kernel; this
+rig hands the agent a whole disposable machine — its own kernel, its own boot — that it is allowed
+to destroy. It exists for the work where "docker is not a real machine" bites:
+
+| Need | Container | `distro-rig-vps` |
+|---|---|---|
+| Real kernel boot (not merely systemd as PID 1) | no — shared kernel | yes — own kernel, own boot |
+| Kernel modules, SELinux, firewall daemons | limited / shared kernel | full, per-guest kernel |
+| Destructive testing (`rm -rf /`, fs corruption, sysrq panic) | risky or impossible | safe — COW overlay, `recreate` re-clones the pinned base |
+| Multi-distro matrix from one host | painful | recipe-driven goldens |
+| Untrusted driver gets root | usually needs host privilege | mediated socket only; watcher never root |
+| Guest stays off the public internet | hard | deny-by-default nftables + SSL-bump package cache |
+
+### Who this is for
+
+- AI coding agents that need root on a real OS, not on a namespace
+- installer, package and deploy testing across distros
+- systemd service and boot-order testing
+- SELinux, firewall and kernel-module work
+- destructive-recovery drills — break it, watch it, `recreate`
+- multi-distro compatibility matrices from one host
+
+### Who this is not for
+
+- multi-tenant hosting — one rig is **one** agent trust domain; do not co-tenant
+  mutually-distrusting agents
+- process isolation that a container already covers
+- a security boundary against a root attacker on the host, or a zero-trust sandbox — the egress
+  fence is a test-confinement tool
+- anything public-facing — nothing in this rig listens beyond the host
+
+Everything deliberately **not** claimed is listed under
+[Explicitly not claimed](#explicitly-not-claimed).
+
+---
+
+## The agent loop in one screen (real commands)
 
 Everything below runs as the **unprivileged agent account**. Nothing here needs sudo. `rigctl`
 prints a JSON result envelope; the `# ->` comments describe the envelope's `.stdout` field, which is
@@ -97,26 +150,6 @@ use that id (the name is just a label — see [`docs/AGENT-GUIDE.md`](docs/AGENT
 
 The recording above follows this same VM lifecycle. Replay it with
 `asciinema play media/demo.cast`, or re-record it on your own rig with `media/record-demo.sh`.
-
----
-
-## Why a VM and not a container
-
-| Need | Container | `distro-rig-vps` |
-|---|---|---|
-| Real kernel boot (not merely systemd as PID 1) | no — shared kernel | yes — own kernel, own boot |
-| Kernel modules, SELinux, firewall daemons | limited / shared kernel | full, per-guest kernel |
-| Destructive testing (`rm -rf /`, fs corruption, sysrq panic) | risky or impossible | safe — COW overlay, `recreate` re-clones the pinned base |
-| Multi-distro matrix from one host | painful | recipe-driven goldens |
-| Untrusted driver gets root | usually needs host privilege | mediated socket only; watcher never root |
-| Guest stays off the public internet | hard | deny-by-default nftables + SSL-bump package cache |
-
-**Use it for:** installer/deploy testing, systemd service testing, destructive-recovery drills,
-sandboxing AI agents that need root on a real OS, multi-distro compatibility matrices, and any
-workload where "docker is not a real machine" bites.
-
-**Do not use it for:** multi-tenant hosting, a network security boundary against a root attacker on
-the host, or anything public-facing. Nothing in this rig listens beyond the host.
 
 ---
 

@@ -17,9 +17,9 @@ Three accuracy rules that every shorter blurb has to preserve:
 
 GITHUB "ABOUT" FIELD  (350 char limit)
 --------------------------------------
-AI agent sandbox: root inside disposable real-boot Linux VMs. The rig grants the driving account
-no host sudo, /dev/kvm or libvirt access; deny-by-default egress with a package cache; reset from
-a pinned base.
+AI agent sandbox — root inside disposable, real-boot Linux VMs on self-hosted KVM. The rig grants
+no host sudo, /dev/kvm or libvirt access. Deny-by-default egress (package cache + configured mock
+ports; anything more needs operator approval); recreate restores a pinned golden or snapshot.
 
 
 GITHUB TOPICS
