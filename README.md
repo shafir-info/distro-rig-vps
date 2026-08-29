@@ -6,17 +6,23 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 Give a coding agent — or a CI job, or a test harness — **root inside a disposable, real-boot Linux
-VM**: install packages, run real systemd, rewrite the firewall, load kernel modules, wreck the OS —
-then `recreate`, and the machine is back to its pinned base.
+VM** with its own kernel: install packages, run real systemd, rewrite the firewall, load kernel
+modules, wreck the OS — then `recreate`, and the machine is back to its pinned base.
 
 The rig **grants that account no host sudo, no `/dev/kvm`, no libvirt**. Its only capability over the
 rig is a constrained socket API. The guest has **no general route** to the internet, the host, or
 sibling guests — the default exceptions are the rig's own SSL-bumping package cache and the
-configured mock ports. So, by default, `dnf install` works and `curl https://example.com` does
-not.
+configured mock ports. **Package access is not internet access:** by default `dnf` and `apt` work
+through the cache while `curl https://example.com` does not.
 
 Self-hosted, on one Linux host with KVM/libvirt. Each VM is a copy-on-write overlay on a
 **digest-pinned base** — a golden image the operator built, or a snapshot captured from a VM.
+
+**Install the rig once. After that, agents just use `rigctl`.** The operator installs and maintains
+the rig; the agent configures no KVM, libvirt, networking or images, and never needs sudo. Once the
+operator adds it to the `drvpsctl` group, it drives the ordinary VM lifecycle through one command —
+create, exec, snapshot, recreate, destroy (service-class VMs and egress requests need the separate
+`drvpsvc` grant).
 
 > Containers stop at the kernel boundary. This rig starts there.
 
@@ -62,11 +68,37 @@ Self-hosted, on one Linux host with KVM/libvirt. Each VM is a copy-on-write over
 - root to the watcher that executes the agent's verbs — it runs as `drvps`, never root
 
 The recording above shows the host probes, the unit, the blocked egress, the wreck and the
-`recreate`; the loop below adds the package install.
+`recreate`; the proof loop below adds the package install.
 
 <sub>*Latest stable release: `v0.2.0`. Current pre-release: `v0.3.0-beta.2`. Which gates ran, on
 what host, and what is knowingly unproven: [docs/RELEASE-EVIDENCE.md](docs/RELEASE-EVIDENCE.md).
 Pre-1.0 — only the latest version is supported ([SECURITY.md](SECURITY.md)).*</sub>
+
+---
+
+## Agent quick start (four commands)
+
+Everything the agent needs is `rigctl`, run as an ordinary account in the `drvpsctl` group. It
+prints the watcher's JSON result envelope: `exec` puts the guest's stdout in `.stdout`, and `create`
+returns the new VM id there (`pull` streams raw file bytes and `console-dump` prints console text
+instead).
+
+```bash
+rigctl distros                                       # the goldens the operator built
+vmid=$(rigctl create work fedora44 | jq -r 'select(.status=="ok" and .exit_code==0).stdout' | tr -d '[:space:]')
+rigctl wait "$vmid"                                  # boot + cloud-init + ssh readiness
+rigctl exec "$vmid" 'dnf -y install git && id -u && uname -r'
+```
+
+No sudo, no libvirt CLI, no `/dev/kvm`, no image or network setup — the operator owns those. The
+agent gets the constrained lifecycle API and unrestricted root inside its VM. Every verb, the
+envelope and the failure modes: [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md). Point the agent's
+memory or instruction file (`CLAUDE.md`, `AGENTS.md`, ...) at
+[`share/agent-context/drvps/DOMAIN.md`](share/agent-context/drvps/DOMAIN.md) — a compact,
+drift-tested orientation — and after that "use drvps" is enough;
+[`MEMORY.example.md`](share/agent-context/drvps/MEMORY.example.md) is the entry to copy.
+(`drvps-skill-install` is the Claude Code adapter for the same domain — SEAM, offline-tested, see
+[STATUS.md](STATUS.md).)
 
 ---
 
@@ -96,6 +128,10 @@ to destroy. It exists for the work where "docker is not a real machine" bites:
 
 ### Who this is not for
 
+**This is not a high-density hosted sandbox platform.** It trades millisecond startup, multi-tenancy
+and multi-host orchestration for full-machine Linux semantics and a small, self-hosted trust
+boundary.
+
 - multi-tenant hosting — one rig is **one** agent trust domain; do not co-tenant
   mutually-distrusting agents
 - process isolation that a container already covers
@@ -108,7 +144,7 @@ Everything deliberately **not** claimed is listed under
 
 ---
 
-## The agent loop in one screen (real commands)
+## Proof loop: root, blocked egress, wreck, recreate (real commands)
 
 Everything below runs as the **unprivileged agent account**. Nothing here needs sudo. `rigctl`
 prints a JSON result envelope; the `# ->` comments describe the envelope's `.stdout` field, which is
@@ -173,7 +209,7 @@ by default pending an operator decision.
 | Keep-secrets restore (S6) | **LIVE + GATED** (off by default) |
 | Egress splice destinations | **WIRED, container-verified** (bare-metal pending; off until an operator opens one) |
 | `drvps-top` dashboard, firewalld interop, skills pack | **SEAM** (live runs pending) |
-| Offline suite | **GREEN** — 784 bats tests / 23 suites, plus the python + sh suites; shellcheck 0 errors |
+| Offline suite | **GREEN** — 792 bats tests / 24 suites, plus the python + sh suites; shellcheck 0 errors |
 
 [STATUS.md](STATUS.md) is the **authoritative** table: exact evidence per subsystem, every trust
 boundary, and every open deferral. Read it before relying on a specific guarantee.
@@ -615,11 +651,12 @@ src/drvps_rigctl.py  the watcher (privilege gateway: decide() + event loop; egre
 src/drvps_rigsubmit.py  the ingress accepter (the ONLY agent write path into the spool)
 etc/recipes/         per-distro golden recipes (family-keyed)
 etc/fleet.json       egress inventory + mirror/splice allowlist (config)
-tests/               seamed suite (23 bats suites) + acceptance/ + dogfood/ + container e2e
+tests/               seamed suite (24 bats suites) + acceptance/ + dogfood/ + container e2e
 tools/               drvps-top feed/publish/view + egress model/req/member/layout + maintainer utils
 media/               share kit: the recorded demo, the diagrams, and the tools that generate them
 handout/             consumer-facing copies of the agent + orchestrator guides (drift-tested)
 share/skills/        the drvps agent skills pack (installed by bin/drvps-skill-install)
+share/agent-context/ the vendor-neutral agent domain pack: DOMAIN.md + MEMORY.example.md (drift-tested)
 .github/workflows/   CI (offline suite + shellcheck, no KVM needed)
 .github/             issue + pull-request templates, dependabot (actions only)
 docs/                runbooks, agent/orchestrator guides, design docs, provenance
@@ -642,6 +679,7 @@ LESSONS-LEARNED.md LESSONS-GENERALIZED.md                  engineering retrospec
 | [`CHANGELOG.md`](CHANGELOG.md) | the release record |
 | [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md) | the drift-tested complete `rigctl` reference |
 | [`docs/ORCHESTRATOR-GUIDE.md`](docs/ORCHESTRATOR-GUIDE.md) | service-plane contract for a long-lived consumer |
+| [`share/agent-context/drvps/DOMAIN.md`](share/agent-context/drvps/DOMAIN.md) | compact orientation for persistent-memory agents; `MEMORY.example.md` beside it is the pointer to copy |
 | [`docs/INSTALL-RUNBOOK.md`](docs/INSTALL-RUNBOOK.md) | first install on a real host, step by step |
 | [`CONCEPT-OBSERVABILITY.md`](CONCEPT-OBSERVABILITY.md) | console capture + the `inspect` contract |
 | [`CONCEPT-VM-CONTRACT.md`](CONCEPT-VM-CONTRACT.md) | the VM lifecycle/console contract |

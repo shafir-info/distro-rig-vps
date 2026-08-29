@@ -12,7 +12,8 @@ per-subsystem verification table.
 
 ## Consumer guides (mirrored into ../handout/, drift-tested)
 - [AGENT-GUIDE.md](AGENT-GUIDE.md) — the complete `rigctl` verb reference for an unprivileged
-  agent; kept code-true by tests/agent-guide.bats.
+  agent; kept code-true by tests/agent-guide.bats. Its compact orientation for persistent-memory
+  agents lives in [../share/agent-context/drvps/DOMAIN.md](../share/agent-context/drvps/DOMAIN.md).
 - [ORCHESTRATOR-GUIDE.md](ORCHESTRATOR-GUIDE.md) — the service-plane contract for a long-lived
   orchestrator consumer (service-class VMs, idempotency, snapshots/restore).
 

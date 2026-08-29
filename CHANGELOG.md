@@ -29,6 +29,9 @@ and the Deferred list below).
   opens a destination.
 - **Skills self-documentation.** `bin/drvps-skill-install` installs the drvps agent skills pack
   (copy-default) so an operating agent can self-document the rig's verbs and contracts.
+- **Agent domain pack.** `share/agent-context/drvps/DOMAIN.md` + `MEMORY.example.md` for
+  persistent-memory agents, guarded by `tests/agent-context.bats`; the skill's quick start now reads
+  the VM id from the result envelope.
 - **DR-2 firewalld interop.** On firewalld-active hosts the zone REJECT outranked the rig's nft
   ACCEPT, leaving the package cache unreachable from guests. `dr-vps-setup` now installs scoped
   permanent rich-rules (guest /24 → cache_cidr:cache_port + mock ports, read from fleet.json), binds

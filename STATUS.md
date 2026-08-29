@@ -2,7 +2,7 @@
 
 Current verification state of every subsystem, the load-bearing trust boundaries, and the open
 deferrals. History and per-cycle review narratives live in CHANGELOG.md; engineering lessons in
-LESSONS-LEARNED.md. Last updated: 2026-07-17 (0.3.0 in development).
+LESSONS-LEARNED.md. Last updated: 2026-08-29 (0.3.0 in development).
 
 ## Verification status
 
@@ -21,6 +21,7 @@ wired, and tested but disabled by default pending an operator decision.
 | drvps-top rig dashboard (operator TUI + member publisher/viewer over one frozen feed contract) | SEAM (live pending) | Operator `drvps-top-operator` (hardened read-only bash TUI: process-group kill, ~1s sqlite deadline, output caps) + the `drvps-top-publish` unit / unprivileged `drvps-top` viewer, sharing `tools/drvps_top_feed.py` (validator+serializer, byte-exact fixtures). Viewer opens the feed hostile-file-safe (O_PATH dir + fstat trust anchor + capped NUL-checked read; no sqlite/virsh/NSS). Owner identity OFF by default. Installer: `step_top` (viewer.conf root:root 0644 + the publisher unit User=drvps Group=drvpsctl). Offline: feed contract 291, publisher 36, viewer 26, config 33, acquire 27 (real sqlite + canned virsh e2e), hardening 8, setup-wiring 17. Live publisher-unit + member-viewer run pending. |
 | DR-2 firewalld interop (guest->cache path on firewalld-active hosts) | SEAM (live pending) | `dr-vps-setup` `step_firewalld`: scoped permanent rich-rules (guest /24 -> cache_cidr:cache_port + mock ports from fleet.json), binds drvps0 to its zone, reloads; idempotent query-before-add; no-op when firewalld inactive. Offline: 10-check mock-seam suite. Replaces 0.2.0's manual two-rule runbook workaround. Real firewalld-host verification pending. |
 | Skills self-documentation (`drvps-skill-install`, copy-default) | SEAM | Installs the drvps agent skills pack so an operating agent can self-document the rig's verbs/contracts; offline-tested, converged to an external-review GO. |
+| Agent domain pack (`share/agent-context/drvps/`: `DOMAIN.md` + `MEMORY.example.md`) | SEAM | Compact, vendor-neutral orientation for persistent-memory agents; `tests/agent-context.bats` checks its `rigctl` verbs against `bin/rigctl` + the watcher allowlist and refuses privileged or private-path instructions. Documentation only; no live run applies. |
 | Snapshots + per-client owner-scoping (SO_PEERCRED-stamped) | LIVE | owner-scoped snapshot built over the socket on a real host; TOCTOU re-checks under per-content locks |
 | S6 keep-secrets restore (secret-bearing snapshot → 1:1 restore) | LIVE + GATED | two-arm identity probe (machine-id preserved; app data both arms; host keys regenerate); `DR_VPS_ALLOW_SECRET_RESTORE` default OFF |
 | Service plane: landed stages (S0/S1 service-class+quota, S4 idempotency, S5 private result ACLs, S6 gated secrets-restore) | LIVE + GATED | 26-check nested matrix PASS; **0.2.0 live-deployed on bare-metal (Fedora 44); the class=service + drvpsvc-membership + per-account quota gate verified end-to-end** (`tests/acceptance/live-service-quota.sh`) |
@@ -29,7 +30,7 @@ wired, and tested but disabled by default pending an operator decision.
 | Collision/net-ownership preflight (structural, live-address-complete) | LIVE | non-dry-run positive + planted-drift negative controls (widened /16, deleted /24, foreign net XML) |
 | Multi-distro golden builds (dnf/apt/zypper/apk profiles) | dnf (fedora44/centos9) + apt (ubuntu22/24/26) LIVE; zypper/apk SEAM | fedora44/centos9/ubuntu22/24/26 goldens built AND driven through the full nested bar (2026-07-16); ubuntu built with recipe `disk_size:"12G"`. zypper (opensuse-leap) / apk (alpine) family profiles remain seam-tested (live acceptance pending). |
 | Console-log observability (drvps-readable, DoS-bounded) | LIVE | reaper tail-compaction bound; readability decoupled from virtlogd |
-| Offline suite | GREEN | **784 bats tests / 23 suites**, plus offline python at umask 0077 AND 0022 (egress: layout/model/req/approve/migrate/verb; drvps-top: feed 291 / publisher / viewer / config / acquire) and offline sh (egress wiring + lock + render-noop; drvps-top unit/once/crossframe/hardening/setup; firewalld DR-2; image-bake guards) all green; shellcheck 0 errors (documented per-file suppressions: SC2163/SC2012 dr-vps-setup, SC2034 dr_vps_domain.sh + tools/drvps-top, SC2016 dr_vps_snapshot.sh + dr_vps_image.sh); python ast clean |
+| Offline suite | GREEN | **792 bats tests / 24 suites**, plus offline python at umask 0077 AND 0022 (egress: layout/model/req/approve/migrate/verb; drvps-top: feed 291 / publisher / viewer / config / acquire) and offline sh (egress wiring + lock + render-noop; drvps-top unit/once/crossframe/hardening/setup; firewalld DR-2; image-bake guards) all green; shellcheck 0 errors (documented per-file suppressions: SC2163/SC2012 dr-vps-setup, SC2034 dr_vps_domain.sh + tools/drvps-top, SC2016 dr_vps_snapshot.sh + dr_vps_image.sh); python ast clean |
 
 **0.2.0 live-deploy smoke (bare-metal Fedora 44, 2026-07-12) -- all PASS:** clean-install upgrade
 from 0.1.0; goldens rebuilt (fedora44, ubuntu22/24/26, centos9); basic agent loop

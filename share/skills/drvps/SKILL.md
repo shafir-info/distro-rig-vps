@@ -17,8 +17,8 @@ operator: `usermod -aG drvpsctl <you>`, then log out and back in) or the service
 
 ```
 rigctl distros                    # the golden distros the operator built (id  distro  built_at)
-rigctl create dev fedora44        # clone a throwaway VM from a golden -> prints its id
-rigctl wait <id>                  # block until boot + cloud-init + ssh are ready
+vmid=$(rigctl create dev fedora44 | jq -r 'select(.status=="ok" and .exit_code==0).stdout' | tr -d '[:space:]')   # the id is the envelope's .stdout
+rigctl wait "$vmid"               # block until boot + cloud-init + ssh are ready
 rigctl exec <id> 'uname -a'       # run a command INSIDE the guest (unrestricted in-box)
 rigctl list                       # id  state  name  artifact_id
 rigctl status <id>                # state | generation | artifact_id | egress_gen
@@ -58,6 +58,10 @@ only by polling `egress status`.
   lifecycle) or `snap-ls` (snapshots) before retrying -- never let an inconclusive check justify a blind retry.
 
 ## Full reference
+
+This skill is the Claude Code adapter for the drvps agent domain. The vendor-neutral orientation that
+other agents load from persistent memory is `share/agent-context/drvps/DOMAIN.md` in the installed
+tree; the guides bundled here are the same contract.
 
 - `references/AGENT-GUIDE.md` -- the complete agent guide (every verb + flag, all error/recovery cases).
 - `references/ORCHESTRATOR-GUIDE.md` -- the service-orchestrator contract (snapshot/secret-restore policy,
